@@ -1,0 +1,228 @@
+package com.sanggi.shealth.model
+
+enum class Gender(val label: String) {
+    MALE("남성"),
+    FEMALE("여성")
+}
+
+enum class FitnessGoal(
+    val label: String,
+    val desc: String,
+    val repRangeLabel: String,
+    val proteinPerKg: Float
+) {
+    HYPERTROPHY("근비대 (근육 키우기)", "8~12회 · 균형 잡힌 체형", "8~12회", 1.6f),
+    FAT_LOSS("체지방 감량 · 라인", "12~15회 · 인클라인 유산소 강화", "12~15회", 1.8f),
+    STRENGTH("기초 근력 · 체력", "8~10회 · 관절 안전 중심", "8~10회", 1.5f)
+}
+
+enum class PainArea(val label: String) {
+    SHOULDER("어깨"),
+    WRIST("손목"),
+    NECK("목 · 승모"),
+    LOWER_BACK("허리"),
+    KNEE("무릎")
+}
+
+enum class MuscleCategory(val label: String) {
+    CHEST("가슴"),
+    BACK("등"),
+    SHOULDER("어깨"),
+    LEG("하체"),
+    ARM_CORE("팔 · 코어"),
+    CARDIO("유산소")
+}
+
+enum class EquipmentType(val label: String) {
+    MACHINE("머신"),
+    CABLE("케이블"),
+    DUMBBELL("덤벨"),
+    CARDIO("유산소 기구")
+}
+
+enum class DiagramType {
+    CHEST_PRESS,
+    PEC_DECK,
+    INCLINE_PRESS,
+    LAT_PULLDOWN,
+    SEATED_ROW,
+    SHOULDER_PRESS,
+    LATERAL_RAISE,
+    FACE_PULL,
+    LEG_PRESS,
+    LEG_EXTENSION,
+    LEG_CURL,
+    HIP_ABDUCTION,
+    BICEP_CURL,
+    TRICEP_PUSHDOWN,
+    CRUNCH_MACHINE,
+    PLANK,
+    INCLINE_WALK,
+    BIKE
+}
+
+enum class ExerciseFeedback(val label: String) {
+    GOOD("딱 좋았음"),
+    TOO_HEAVY("무거웠음"),
+    PAIN("관절 불편")
+}
+
+enum class BodyFocus(val label: String) {
+    INCREASE("집중(+1세트)"),
+    NORMAL("보통"),
+    REDUCE("줄이기(-1세트)")
+}
+
+data class UserProfile(
+    val gender: Gender = Gender.MALE,
+    val age: Int = 32,
+    val heightCm: Float = 175f,
+    val weightKg: Float = 75f,
+    val bodyFatPct: Float = 22f,
+    val goal: FitnessGoal = FitnessGoal.HYPERTROPHY,
+    val weeklyTargetDays: Int = 3,
+    val preferredDurationMin: Int = 45,
+    val arrhythmiaSafe: Boolean = true,
+    val painAreas: Set<PainArea> = setOf(PainArea.SHOULDER, PainArea.WRIST, PainArea.NECK),
+    val reminderEnabled: Boolean = false,
+    val reminderHour: Int = 19,
+    val reminderMinute: Int = 0,
+    val shoulderFocus: BodyFocus = BodyFocus.NORMAL,
+    val chestFocus: BodyFocus = BodyFocus.NORMAL,
+    val backFocus: BodyFocus = BodyFocus.NORMAL,
+    val legFocus: BodyFocus = BodyFocus.NORMAL
+)
+
+data class Exercise(
+    val id: String,
+    val nameKo: String,
+    val nameEn: String,
+    val category: MuscleCategory,
+    val equipmentType: EquipmentType,
+    val keywordsEn: List<String>,
+    val setupTipKo: String,
+    val formCues: List<String>,
+    val diagramType: DiagramType,
+    val defaultSets: Int = 3,
+    val repMin: Int = 8,
+    val repMax: Int = 12,
+    val defaultRestSec: Int = 90,
+    val weightBodyRatioMale: Float = 0.35f,
+    val weightBodyRatioFemale: Float = 0.22f,
+    val weightStepKg: Float = 2.5f,
+    val isCardio: Boolean = false,
+    val defaultMinutes: Int = 15,
+    val cautionFor: Set<PainArea> = emptySet(),
+    val arrhythmiaSafe: Boolean = true,
+    val alternativeIds: List<String> = emptyList()
+)
+
+data class ExerciseProgress(
+    val exerciseId: String,
+    val lastWeightKg: Float,
+    val lastReps: Int,
+    val lastDateMillis: Long,
+    val suggestIncrease: Boolean = false,
+    val suggestDecrease: Boolean = false,
+    val lastFeedback: ExerciseFeedback = ExerciseFeedback.GOOD
+)
+
+data class SetLog(
+    val setNumber: Int,
+    val weightKg: Float,
+    val reps: Int,
+    val completed: Boolean = false
+)
+
+data class ActiveExerciseState(
+    val exercise: Exercise,
+    val recommendedWeightKg: Float,
+    val targetRepMin: Int,
+    val targetRepMax: Int,
+    val restSec: Int,
+    val isDeloadRecommended: Boolean = false,
+    val weightHint: String = "",
+    val sets: List<SetLog>,
+    val feedback: ExerciseFeedback? = null,
+    val feedbackJoint: PainArea? = null,
+    val swappedFromName: String? = null
+)
+
+data class CompletedExerciseRecord(
+    val exerciseId: String,
+    val exerciseNameKo: String,
+    val setsCount: Int,
+    val totalVolumeKg: Float,
+    val maxWeightKg: Float,
+    val feedback: ExerciseFeedback? = null
+)
+
+data class WorkoutSession(
+    val id: String,
+    val dateMillis: Long,
+    val splitIndex: Int,
+    val splitName: String,
+    val durationMin: Int,
+    val totalVolumeKg: Float,
+    val isMinimalMode: Boolean,
+    val exercises: List<CompletedExerciseRecord>
+)
+
+data class InBodyRecord(
+    val id: String,
+    val dateMillis: Long,
+    val weightKg: Float,
+    val skeletalMuscleKg: Float,
+    val bodyFatPct: Float,
+    val photoPath: String? = null
+)
+
+data class BodyMeasurement(
+    val id: String,
+    val dateMillis: Long,
+    val shoulderCm: Float,
+    val chestCm: Float,
+    val waistCm: Float,
+    val hipCm: Float,
+    val armCm: Float,
+    val thighCm: Float
+)
+
+data class ProteinProduct(
+    val id: String,
+    val name: String,
+    val servingGrams: Float,
+    val proteinPerServing: Float,
+    val isCustom: Boolean = false
+) {
+    val proteinPerGram: Float
+        get() = if (servingGrams > 0f) proteinPerServing / servingGrams else 0f
+}
+
+data class ProteinLogEntry(
+    val id: String,
+    val dateKey: String,
+    val label: String,
+    val grams: Float,
+    val proteinGrams: Float,
+    val timestampMillis: Long
+)
+
+data class AppData(
+    val profile: UserProfile = UserProfile(),
+    val ownedEquipmentIds: Set<String> = emptySet(),
+    val machinePhotoPaths: Map<String, String> = emptyMap(),
+    val exerciseProgress: Map<String, ExerciseProgress> = emptyMap(),
+    val workoutSessions: List<WorkoutSession> = emptyList(),
+    val inBodyRecords: List<InBodyRecord> = emptyList(),
+    val bodyMeasurements: List<BodyMeasurement> = emptyList(),
+    val proteinProducts: List<ProteinProduct> = defaultProteinProducts(),
+    val proteinLogs: List<ProteinLogEntry> = emptyList()
+)
+
+fun defaultProteinProducts(): List<ProteinProduct> = listOf(
+    ProteinProduct("mypro_soy", "마이프로틴 소이프로틴 (평균)", 30f, 24f, false),
+    ProteinProduct("whey_std", "일반 유청 프로틴 (WPC/WPI)", 30f, 24f, false),
+    ProteinProduct("milk_200", "우유 (1팩 200ml)", 200f, 6f, false),
+    ProteinProduct("soymilk_190", "두유 (1팩 190ml)", 190f, 7f, false)
+)
