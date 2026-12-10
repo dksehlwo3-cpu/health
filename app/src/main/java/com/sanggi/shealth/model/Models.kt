@@ -73,6 +73,13 @@ enum class BodyFocus(val label: String) {
     REDUCE("줄이기(-1세트)")
 }
 
+enum class ProteinCategory(val label: String) {
+    POWDER("프로틴 파우더"),
+    DRINK("우유 · 두유 · 음료"),
+    MEAT_EGG("닭고기 · 달걀"),
+    COMPANY_MEAL("회사 식사 · 한 끼")
+}
+
 data class UserProfile(
     val gender: Gender = Gender.MALE,
     val age: Int = 32,
@@ -87,6 +94,7 @@ data class UserProfile(
     val reminderEnabled: Boolean = false,
     val reminderHour: Int = 19,
     val reminderMinute: Int = 0,
+    val reminderDays: Set<Int> = setOf(2, 3, 4, 5, 6), // Calendar.MONDAY..FRIDAY
     val shoulderFocus: BodyFocus = BodyFocus.NORMAL,
     val chestFocus: BodyFocus = BodyFocus.NORMAL,
     val backFocus: BodyFocus = BodyFocus.NORMAL,
@@ -114,7 +122,10 @@ data class Exercise(
     val defaultMinutes: Int = 15,
     val cautionFor: Set<PainArea> = emptySet(),
     val arrhythmiaSafe: Boolean = true,
-    val alternativeIds: List<String> = emptyList()
+    val alternativeIds: List<String> = emptyList(),
+    val tempoGuide: String = "1초 밀고(당기고) · 2초 천천히 버티며 돌아오기",
+    val breathingGuide: String = "힘을 줄 때 입으로 '후~' 내쉬고, 돌아올 때 코로 마시기",
+    val mistakeGuide: String = "반동을 쓰거나 어깨가 귀 쪽으로 으쓱 올라가지 않게 주의"
 )
 
 data class ExerciseProgress(
@@ -193,6 +204,7 @@ data class ProteinProduct(
     val name: String,
     val servingGrams: Float,
     val proteinPerServing: Float,
+    val category: ProteinCategory = ProteinCategory.POWDER,
     val isCustom: Boolean = false
 ) {
     val proteinPerGram: Float
@@ -221,8 +233,15 @@ data class AppData(
 )
 
 fun defaultProteinProducts(): List<ProteinProduct> = listOf(
-    ProteinProduct("mypro_soy", "마이프로틴 소이프로틴 (평균)", 30f, 24f, false),
-    ProteinProduct("whey_std", "일반 유청 프로틴 (WPC/WPI)", 30f, 24f, false),
-    ProteinProduct("milk_200", "우유 (1팩 200ml)", 200f, 6f, false),
-    ProteinProduct("soymilk_190", "두유 (1팩 190ml)", 190f, 7f, false)
+    ProteinProduct("mypro_soy", "마이프로틴 소이프로틴 (평균)", 30f, 24f, ProteinCategory.POWDER, false),
+    ProteinProduct("whey_std", "일반 유청 프로틴 (WPC/WPI)", 30f, 24f, ProteinCategory.POWDER, false),
+    ProteinProduct("milk_200", "우유 (1팩 200ml)", 200f, 6f, ProteinCategory.DRINK, false),
+    ProteinProduct("soymilk_190", "두유 (1팩 190ml)", 190f, 7f, ProteinCategory.DRINK, false),
+    ProteinProduct("protein_rtd", "편의점 단백질 음료 (250ml)", 250f, 20f, ProteinCategory.DRINK, false),
+    ProteinProduct("egg_1", "달걀 (1개 55g)", 55f, 6f, ProteinCategory.MEAT_EGG, false),
+    ProteinProduct("chicken_thigh", "닭다리살 (구이/조리 100g)", 100f, 19f, ProteinCategory.MEAT_EGG, false),
+    ProteinProduct("chicken_breast", "닭가슴살 (100g)", 100f, 23f, ProteinCategory.MEAT_EGG, false),
+    ProteinProduct("meal_light", "회사식 가벼운 한 끼 (면/김밥)", 300f, 12f, ProteinCategory.COMPANY_MEAL, false),
+    ProteinProduct("meal_normal", "회사식 일반 백반/한식", 400f, 20f, ProteinCategory.COMPANY_MEAL, false),
+    ProteinProduct("meal_meat", "회사식 고기·생선 위주 한 끼", 450f, 30f, ProteinCategory.COMPANY_MEAL, false)
 )

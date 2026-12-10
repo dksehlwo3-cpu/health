@@ -15,18 +15,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,9 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sanggi.shealth.MainViewModel
 import com.sanggi.shealth.domain.ScienceEngine
+import com.sanggi.shealth.model.ProteinCategory
 import com.sanggi.shealth.ui.theme.AccentAmber
 import com.sanggi.shealth.ui.theme.AccentCyan
 import com.sanggi.shealth.ui.theme.AccentGreen
+import com.sanggi.shealth.ui.theme.BorderSubtle
 import com.sanggi.shealth.ui.theme.CardDark
 import com.sanggi.shealth.ui.theme.CardElevated
 import com.sanggi.shealth.ui.theme.TextMuted
@@ -68,21 +73,32 @@ fun ProteinScreen(vm: MainViewModel) {
     val goalProtein = (profile.weightKg * profile.goal.proteinPerKg).coerceAtLeast(60f)
     val remaining = (goalProtein - totalProtein).coerceAtLeast(0f)
 
+    var selectedCategory by remember { mutableStateOf<ProteinCategory?>(null) }
+    var categoryDropdownOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
     var selectedProdId by remember { mutableStateOf(data.proteinProducts.firstOrNull()?.id ?: "mypro_soy") }
     val selectedProd = data.proteinProducts.find { it.id == selectedProdId } ?: data.proteinProducts.first()
     var chosenGrams by remember(selectedProdId) { mutableFloatStateOf(selectedProd.servingGrams) }
     var showAddProduct by remember { mutableStateOf(false) }
+
+    val filteredProducts = data.proteinProducts.filter { p ->
+        val catOk = selectedCategory == null || p.category == selectedCategory
+        val qOk = searchQuery.isBlank() || p.name.contains(searchQuery, ignoreCase = true)
+        catOk && qOk
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Summary Card
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("오늘 단백질 섭취 분석", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
@@ -124,89 +140,171 @@ fun ProteinScreen(vm: MainViewModel) {
             }
         }
 
-        // Protein Product + Grams Picker
+        // Category Dropdown + Search + Vertical Product Selector
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("프로틴 · 음료 선택", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        Text("식품 · 프로틴 선택", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                         TextButton(onClick = { showAddProduct = true }) {
                             Icon(Icons.Rounded.Add, null, tint = AccentCyan)
                             Text("제품 추가", color = AccentCyan, fontSize = 12.sp)
                         }
                     }
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(data.proteinProducts) { prod ->
-                            val sel = prod.id == selectedProd.id
-                            Box(
+                    // Category Dropdown + Search Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box {
+                            Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (sel) AccentCyan.copy(alpha = 0.2f) else CardElevated)
+                                    .background(CardElevated)
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                                    .clickable { categoryDropdownOpen = true }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    selectedCategory?.label ?: "전체 계열",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AccentCyan
+                                )
+                                Icon(Icons.Rounded.ArrowDropDown, null, tint = AccentCyan)
+                            }
+                            DropdownMenu(
+                                expanded = categoryDropdownOpen,
+                                onDismissRequest = { categoryDropdownOpen = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("전체 계열") },
+                                    onClick = {
+                                        selectedCategory = null
+                                        categoryDropdownOpen = false
+                                    }
+                                )
+                                ProteinCategory.entries.forEach { cat ->
+                                    DropdownMenuItem(
+                                        text = { Text(cat.label) },
+                                        onClick = {
+                                            selectedCategory = cat
+                                            categoryDropdownOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("제품 검색", fontSize = 12.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = TextMuted) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Vertical List of Matching Products
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        filteredProducts.forEach { prod ->
+                            val sel = prod.id == selectedProd.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) AccentCyan.copy(alpha = 0.16f) else CardElevated)
                                     .border(1.dp, if (sel) AccentCyan else Color.Transparent, RoundedCornerShape(10.dp))
                                     .clickable { selectedProdId = prod.id }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
-                                    Text(prod.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) AccentCyan else TextPrimary)
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "${prod.servingGrams.toInt()}g당 단백질 ${prod.proteinPerServing.toInt()}g",
-                                        fontSize = 10.sp,
+                                        prod.name,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (sel) AccentCyan else TextPrimary
+                                    )
+                                    Text(
+                                        "${prod.category.label} · ${prod.servingGrams.toInt()}g당 단백질 ${prod.proteinPerServing.toInt()}g",
+                                        fontSize = 11.sp,
                                         color = TextMuted
                                     )
+                                }
+                                if (sel) {
+                                    Text("선택됨", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentCyan)
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
-                    Text("먹은 그람(g / ml) 선택", fontSize = 12.sp, color = TextSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    val gramOptions = if (selectedProd.servingGrams >= 100f) {
-                        listOf(100f, 150f, 200f, 250f, 300f)
-                    } else {
-                        listOf(15f, 25f, 30f, 40f, 50f, 60f)
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(gramOptions) { g ->
-                            val sel = chosenGrams == g
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (sel) AccentGreen else CardElevated)
-                                    .clickable { chosenGrams = g }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    "${g.toInt()}g",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (sel) Color(0xFF041C0E) else TextSecondary
-                                )
-                            }
+                    // Grams / Serving Adjuster
+                    Text("먹은 양 (${chosenGrams.toInt()}g / ml)", fontSize = 12.sp, color = TextSecondary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val step = if (selectedProd.servingGrams >= 100f) 50f else 5f
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(CardElevated)
+                                .clickable { chosenGrams = (chosenGrams - step).coerceAtLeast(step) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text("-${step.toInt()}g", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(CardElevated)
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val calcProt = chosenGrams * selectedProd.proteinPerGram
+                            Text(
+                                "${chosenGrams.toInt()}g → 단백질 ${String.format("%.1f", calcProt)}g",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AccentGreen
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(CardElevated)
+                                .clickable { chosenGrams += step }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text("+${step.toInt()}g", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                         }
                     }
 
                     val calcProt = chosenGrams * selectedProd.proteinPerGram
-                    Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = {
-                            vm.addProteinLog(selectedProd.name, chosenGrams, calcProt)
-                        },
+                        onClick = { vm.addProteinLog(selectedProd.name, chosenGrams, calcProt) },
                         colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "${selectedProd.name} ${chosenGrams.toInt()}g 추가 (+${String.format("%.1f", calcProt)}g 단백질)",
+                            "${selectedProd.name} ${chosenGrams.toInt()}g 추가 (+${String.format("%.1f", calcProt)}g)",
                             color = Color(0xFF04131E),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
@@ -216,58 +314,9 @@ fun ProteinScreen(vm: MainViewModel) {
             }
         }
 
-        // Quick Foods & Company Meal Presets
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CardDark),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("단품 & 회사 식사 원터치 추가", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                    Spacer(Modifier.height(8.dp))
-
-                    val quickFoods = listOf(
-                        Triple("달걀 1개", 55f, 6f),
-                        Triple("달걀 2개", 110f, 12f),
-                        Triple("닭다리살 100g", 100f, 19f),
-                        Triple("닭다리살 150g", 150f, 28f),
-                        Triple("닭가슴살 100g", 100f, 23f),
-                        Triple("회사식 가벼운 한 끼(면/김밥)", 300f, 12f),
-                        Triple("회사식 일반 백반/한식", 400f, 20f),
-                        Triple("회사식 고기·생선 위주", 450f, 30f)
-                    )
-
-                    quickFoods.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            pair.forEach { (label, g, p) ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(CardElevated)
-                                        .clickable { vm.addProteinLog(label, g, p) }
-                                        .padding(10.dp)
-                                ) {
-                                    Column {
-                                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                                        Text("+${p.toInt()}g 단백질", fontSize = 11.sp, color = AccentGreen)
-                                    }
-                                }
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
         // Today's Logs
         item {
-            Text("오늘 기록 내역 (${todayLogs.size}건)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
+            Text("오늘 섭취 기록 (${todayLogs.size}건)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
         }
         items(todayLogs, key = { it.id }) { entry ->
             Row(
@@ -275,6 +324,7 @@ fun ProteinScreen(vm: MainViewModel) {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(CardDark)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -294,14 +344,31 @@ fun ProteinScreen(vm: MainViewModel) {
         var name by remember { mutableStateOf("") }
         var serving by remember { mutableStateOf("30") }
         var prot by remember { mutableStateOf("24") }
+        var newCat by remember { mutableStateOf(ProteinCategory.POWDER) }
 
         AlertDialog(
             onDismissRequest = { showAddProduct = false },
             containerColor = CardDark,
-            title = { Text("프로틴 제품 추가", color = TextPrimary, fontSize = 16.sp) },
+            title = { Text("프로틴 · 식품 직접 추가", color = TextPrimary, fontSize = 16.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("봉지 영양성분표의 '1회 제공량' 또는 '100g' 기준을 그대로 넣으시면 1g당 함량을 자동 계산합니다.", fontSize = 11.sp, color = TextSecondary)
+                    Text("영양성분표의 '1회 제공량' 또는 '100g' 기준을 입력하시면 자동 계산됩니다.", fontSize = 11.sp, color = TextSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ProteinCategory.entries.forEach { cat ->
+                            val sel = newCat == cat
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (sel) AccentCyan.copy(alpha = 0.22f) else CardElevated)
+                                    .clickable { newCat = cat }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(cat.label.substringBefore(" "), fontSize = 10.sp, color = if (sel) AccentCyan else TextSecondary)
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -329,7 +396,7 @@ fun ProteinScreen(vm: MainViewModel) {
                     val s = serving.toFloatOrNull() ?: 30f
                     val p = prot.toFloatOrNull() ?: 24f
                     if (name.isNotBlank() && s > 0f && p > 0f) {
-                        vm.addCustomProteinProduct(name.trim(), s, p)
+                        vm.addCustomProteinProduct(name.trim(), s, p, newCat)
                         showAddProduct = false
                     }
                 }) {
@@ -337,9 +404,7 @@ fun ProteinScreen(vm: MainViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddProduct = false }) {
-                    Text("취소", color = TextSecondary)
-                }
+                TextButton(onClick = { showAddProduct = false }) { Text("취소", color = TextSecondary) }
             }
         )
     }

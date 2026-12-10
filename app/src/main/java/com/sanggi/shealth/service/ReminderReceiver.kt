@@ -18,7 +18,14 @@ import java.util.Calendar
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        showReminderNotification(context)
+        val prefs = context.getSharedPreferences("sanggi_reminder_prefs", Context.MODE_PRIVATE)
+        val allowedDays = prefs.getStringSet("days", null)
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.toSet() ?: setOf(2, 3, 4, 5, 6)
+        val today = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        if (today in allowedDays) {
+            showReminderNotification(context)
+        }
     }
 
     private fun showReminderNotification(context: Context) {
@@ -57,7 +64,18 @@ class ReminderReceiver : BroadcastReceiver() {
     companion object {
         private const val CHANNEL_REMINDER = "sanggi_daily_reminder"
 
-        fun scheduleDaily(context: Context, enabled: Boolean, hour: Int, minute: Int) {
+        fun scheduleDaily(
+            context: Context,
+            enabled: Boolean,
+            hour: Int,
+            minute: Int,
+            days: Set<Int> = setOf(2, 3, 4, 5, 6)
+        ) {
+            context.getSharedPreferences("sanggi_reminder_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putStringSet("days", days.map { it.toString() }.toSet())
+                .apply()
+
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, ReminderReceiver::class.java)
             val pi = PendingIntent.getBroadcast(

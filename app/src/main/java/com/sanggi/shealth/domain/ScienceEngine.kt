@@ -28,7 +28,10 @@ data class BodyAnalysisResult(
     val shoulderToWaist: Float?,
     val waistToHeight: Float?,
     val summary: String,
-    val recommendations: List<String>
+    val recommendations: List<String>,
+    val suggestedShoulderFocus: BodyFocus = BodyFocus.NORMAL,
+    val suggestedBackFocus: BodyFocus = BodyFocus.NORMAL,
+    val suggestedLegFocus: BodyFocus = BodyFocus.NORMAL
 )
 
 data class InBodyOcrParsed(
@@ -37,7 +40,15 @@ data class InBodyOcrParsed(
     val bodyFatPct: Float?
 )
 
+data class Zone2HrInfo(
+    val maxHr: Int,
+    val minBpm: Int,
+    val maxBpm: Int,
+    val guideText: String
+)
+
 object ScienceEngine {
+
 
     val splitTitles = listOf(
         "상체 밀기 (가슴 · 어깨 · 팔뒤)",
@@ -301,8 +312,13 @@ object ScienceEngine {
         val wh = if (profile.heightCm > 0f && m.waistCm > 0f) m.waistCm / profile.heightCm else null
 
         val recs = mutableListOf<String>()
+        var sugShoulder = BodyFocus.NORMAL
+        var sugBack = BodyFocus.NORMAL
+        var sugLeg = BodyFocus.NORMAL
         if (sw != null) {
             if (sw < 1.35f) {
+                sugShoulder = BodyFocus.INCREASE
+                sugBack = BodyFocus.INCREASE
                 recs.add("어깨·등 비율 보강 추천: 사이드 레터럴 레이즈와 랫 풀다운 세트를 +1 늘리면 상체 라인이 살아납니다.")
             } else {
                 recs.add("어깨/허리 비율(${String.format(Locale.US, "%.2f", sw)})이 균형 잡혀 가고 있습니다.")
@@ -316,7 +332,8 @@ object ScienceEngine {
             }
         }
         if (m.thighCm > 0f && m.waistCm > 0f && m.thighCm > m.waistCm * 0.72f) {
-            recs.add("하체 볼륨이 이미 충분한 편이라면 설정에서 '하체 줄이기(-1세트)'로 상체 집중도 가능합니다.")
+            sugLeg = BodyFocus.REDUCE
+            recs.add("하체 볼륨이 이미 충분한 편이라 '하체 줄이기(-1세트)'로 상체 집중 비중을 추천합니다.")
         }
         if (recs.isEmpty()) {
             recs.add("꾸준히 2~4주 간격으로 측정해 전후 변화를 비교해 보세요.")
@@ -327,7 +344,7 @@ object ScienceEngine {
             if (sw != null && wh != null) append(" · ")
             if (wh != null) append("허리/키 비율 ${String.format(Locale.US, "%.2f", wh)}")
         }
-        return BodyAnalysisResult(sw, wh, summary, recs)
+        return BodyAnalysisResult(sw, wh, summary, recs, sugShoulder, sugBack, sugLeg)
     }
 
     fun parseInBodyOcr(rawText: String): InBodyOcrParsed {
@@ -378,6 +395,26 @@ object ScienceEngine {
         }.sortedByDescending { it.second }
 
         return scored.map { it.first }.take(3)
+    }
+
+    fun zone2HeartRate(age: Int, arrhythmiaSafe: Boolean): Zone2HrInfo {
+        val maxHr = (208.0 - 0.7 * age.coerceIn(15, 90)).roundToInt()
+        val lowPct = if (arrhythmiaSafe) 0.55f else 0.60f
+        val highPct = if (arrhythmiaSafe) 0.65f else 0.70f
+        val minBpm = (maxHr * lowPct).roundToInt()
+        val maxBpm = (maxHr * highPct).roundToInt()
+        val guide = if (arrhythmiaSafe) {
+            "부정맥 안전 Zone 2 (${age}세 기준 최대심박 ${maxHr}의 55~65%) · 코로 숨 쉬며 짧은 문장 대화 가능한 속도"
+        } else {
+            "표준 Zone 2 (${age}세 기준 최대심박 ${maxHr}의 60~70%) · 옆 사람과 짧은 대화가 가능한 유산소 강도"
+        }
+        return Zone2HrInfo(maxHr, minBpm, maxBpm, guide)
+    }
+
+    fun recommendedDuration(goal: FitnessGoal): Pair<Int, String> = when (goal) {
+        FitnessGoal.FAT_LOSS -> 55 to "체지방 감량 추천 55분 (근력 35분 + 인클라인 20분)"
+        FitnessGoal.HYPERTROPHY -> 50 to "근비대 추천 50분 (근력 집중 + 마무리 15분)"
+        FitnessGoal.STRENGTH -> 40 to "기초 근력·체력 추천 40분 (관절 안전)"
     }
 
     fun formatKg(value: Float): String {

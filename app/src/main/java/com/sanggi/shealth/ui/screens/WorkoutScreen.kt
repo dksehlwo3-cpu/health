@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Timer
@@ -33,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.sanggi.shealth.MainViewModel
 import com.sanggi.shealth.data.ExerciseCatalog
 import com.sanggi.shealth.domain.ScienceEngine
+import com.sanggi.shealth.domain.Zone2HrInfo
 import com.sanggi.shealth.model.ActiveExerciseState
 import com.sanggi.shealth.model.ExerciseFeedback
 import com.sanggi.shealth.model.PainArea
@@ -62,6 +65,7 @@ import com.sanggi.shealth.ui.theme.AccentAmber
 import com.sanggi.shealth.ui.theme.AccentCyan
 import com.sanggi.shealth.ui.theme.AccentGreen
 import com.sanggi.shealth.ui.theme.AccentRed
+import com.sanggi.shealth.ui.theme.BorderSubtle
 import com.sanggi.shealth.ui.theme.CardDark
 import com.sanggi.shealth.ui.theme.CardElevated
 import com.sanggi.shealth.ui.theme.TextMuted
@@ -73,6 +77,8 @@ import java.io.File
 fun WorkoutScreen(vm: MainViewModel) {
     val plan = vm.currentPlan
     val context = LocalContext.current
+    val profile = vm.appData.profile
+    val zone2 = ScienceEngine.zone2HeartRate(profile.age, profile.arrhythmiaSafe)
 
     var swapTargetIdx by remember { mutableStateOf<Int?>(null) }
     var painPromptIdx by remember { mutableStateOf<Int?>(null) }
@@ -99,6 +105,9 @@ fun WorkoutScreen(vm: MainViewModel) {
         return
     }
 
+    val totalSets = plan.exercises.sumOf { it.sets.size }.coerceAtLeast(1)
+    val doneSets = plan.exercises.sumOf { ex -> ex.sets.count { it.completed } }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -113,7 +122,7 @@ fun WorkoutScreen(vm: MainViewModel) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(plan.splitName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                    Text(plan.subtitle, fontSize = 11.sp, color = AccentCyan)
+                    Text("${plan.subtitle} · $doneSets/$totalSets 세트", fontSize = 11.sp, color = AccentCyan)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { vm.cancelWorkout() }) {
@@ -129,6 +138,14 @@ fun WorkoutScreen(vm: MainViewModel) {
                     }
                 }
             }
+
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { doneSets.toFloat() / totalSets.toFloat() },
+                color = AccentGreen,
+                trackColor = CardElevated,
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+            )
 
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -162,12 +179,7 @@ fun WorkoutScreen(vm: MainViewModel) {
                         Spacer(Modifier.width(6.dp))
                         val m = vm.restRemainingSec / 60
                         val s = vm.restRemainingSec % 60
-                        Text(
-                            "휴식 ${m}:${String.format("%02d", s)}",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AccentCyan
-                        )
+                        Text("휴식 ${m}:${String.format("%02d", s)}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AccentCyan)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -219,17 +231,15 @@ fun WorkoutScreen(vm: MainViewModel) {
             itemsIndexed(plan.exercises) { exIdx, exState ->
                 ExerciseActiveCard(
                     exState = exState,
+                    zone2 = zone2,
                     savedPhotoPath = vm.appData.machinePhotoPaths[exState.exercise.id],
                     onToggleSet = { setIdx -> vm.toggleSetCompleted(exIdx, setIdx) },
                     onAdjustWeight = { setIdx, d -> vm.adjustSetWeight(exIdx, setIdx, d) },
                     onAdjustReps = { setIdx, d -> vm.adjustSetReps(exIdx, setIdx, d) },
                     onSwapClick = { swapTargetIdx = exIdx },
                     onFeedbackClick = { fb ->
-                        if (fb == ExerciseFeedback.PAIN) {
-                            painPromptIdx = exIdx
-                        } else {
-                            vm.setExerciseFeedback(exIdx, fb)
-                        }
+                        if (fb == ExerciseFeedback.PAIN) painPromptIdx = exIdx
+                        else vm.setExerciseFeedback(exIdx, fb)
                     },
                     onYoutubeClick = {
                         val q = Uri.encode("${exState.exercise.nameKo} 정확한 자세")
@@ -279,9 +289,7 @@ fun WorkoutScreen(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { swapTargetIdx = null }) {
-                    Text("닫기", color = TextSecondary)
-                }
+                TextButton(onClick = { swapTargetIdx = null }) { Text("닫기", color = TextSecondary) }
             }
         )
     }
@@ -313,9 +321,7 @@ fun WorkoutScreen(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { painPromptIdx = null }) {
-                    Text("취소", color = TextSecondary)
-                }
+                TextButton(onClick = { painPromptIdx = null }) { Text("취소", color = TextSecondary) }
             }
         )
     }
@@ -324,6 +330,7 @@ fun WorkoutScreen(vm: MainViewModel) {
 @Composable
 private fun ExerciseActiveCard(
     exState: ActiveExerciseState,
+    zone2: Zone2HrInfo,
     savedPhotoPath: String?,
     onToggleSet: (Int) -> Unit,
     onAdjustWeight: (Int, Float) -> Unit,
@@ -333,12 +340,12 @@ private fun ExerciseActiveCard(
     onYoutubeClick: () -> Unit
 ) {
     val ex = exState.exercise
-    var showFormDetail by remember { mutableStateOf(false) }
+    var showFormDetail by remember { mutableStateOf(true) }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = CardDark),
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -378,7 +385,7 @@ private fun ExerciseActiveCard(
             ) {
                 ExerciseDiagramBox(
                     diagramType = ex.diagramType,
-                    modifier = Modifier.size(92.dp)
+                    modifier = Modifier.size(104.dp)
                 )
                 if (savedPhotoPath != null && File(savedPhotoPath).exists()) {
                     val bmp = remember(savedPhotoPath) { BitmapFactory.decodeFile(savedPhotoPath) }
@@ -387,13 +394,11 @@ private fun ExerciseActiveCard(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = "내 기구 사진",
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(92.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                            modifier = Modifier.size(104.dp).clip(RoundedCornerShape(14.dp))
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -401,12 +406,11 @@ private fun ExerciseActiveCard(
                             .background(CardElevated)
                             .padding(10.dp)
                     ) {
-                        Text(ex.setupTipKo, fontSize = 12.sp, color = TextPrimary, lineHeight = 16.sp)
+                        Text("세팅: ${ex.setupTipKo}", fontSize = 12.sp, color = TextPrimary, lineHeight = 16.sp)
                     }
-                    Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (showFormDetail) "자세 3줄 닫기 ▲" else "자세·호흡 3줄 ▼",
+                            if (showFormDetail) "운동법 접기 ▲" else "운동법 펼치기 ▼",
                             fontSize = 11.sp,
                             color = AccentCyan,
                             fontWeight = FontWeight.SemiBold,
@@ -432,18 +436,41 @@ private fun ExerciseActiveCard(
                 }
             }
 
+            if (ex.isCardio) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AccentGreen.copy(alpha = 0.12f))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Favorite, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text("목표 심박수: ${zone2.minBpm} ~ ${zone2.maxBpm} bpm", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AccentGreen)
+                        Text(zone2.guideText, fontSize = 11.sp, color = TextSecondary)
+                    }
+                }
+            }
+
             if (showFormDetail) {
                 Spacer(Modifier.height(10.dp))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(CardElevated)
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Text("동작 · 템포: ${ex.tempoGuide}", fontSize = 11.sp, color = AccentCyan, fontWeight = FontWeight.SemiBold)
+                    Text("호흡법: ${ex.breathingGuide}", fontSize = 11.sp, color = AccentGreen, fontWeight = FontWeight.SemiBold)
+                    Text("주의점: ${ex.mistakeGuide}", fontSize = 11.sp, color = AccentAmber)
+                    Spacer(Modifier.height(2.dp))
                     ex.formCues.forEach { cue ->
-                        Text(cue, fontSize = 12.sp, color = TextSecondary, lineHeight = 17.sp)
+                        Text(cue, fontSize = 11.sp, color = TextSecondary, lineHeight = 16.sp)
                     }
                 }
             }

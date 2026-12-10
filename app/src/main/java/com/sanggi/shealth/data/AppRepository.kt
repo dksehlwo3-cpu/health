@@ -12,6 +12,7 @@ import com.sanggi.shealth.model.FitnessGoal
 import com.sanggi.shealth.model.Gender
 import com.sanggi.shealth.model.InBodyRecord
 import com.sanggi.shealth.model.PainArea
+import com.sanggi.shealth.model.ProteinCategory
 import com.sanggi.shealth.model.ProteinLogEntry
 import com.sanggi.shealth.model.ProteinProduct
 import com.sanggi.shealth.model.UserProfile
@@ -99,6 +100,7 @@ class AppRepository(private val context: Context) {
             put("reminderEnabled", p.reminderEnabled)
             put("reminderHour", p.reminderHour)
             put("reminderMinute", p.reminderMinute)
+            put("reminderDays", JSONArray(p.reminderDays.toList()))
             put("shoulderFocus", p.shoulderFocus.name)
             put("chestFocus", p.chestFocus.name)
             put("backFocus", p.backFocus.name)
@@ -186,6 +188,7 @@ class AppRepository(private val context: Context) {
                 put("name", pr.name)
                 put("servingGrams", pr.servingGrams.toDouble())
                 put("proteinPerServing", pr.proteinPerServing.toDouble())
+                put("category", pr.category.name)
                 put("isCustom", pr.isCustom)
             })
         }
@@ -234,6 +237,12 @@ class AppRepository(private val context: Context) {
             reminderEnabled = pObj.optBoolean("reminderEnabled", false),
             reminderHour = pObj.optInt("reminderHour", 19),
             reminderMinute = pObj.optInt("reminderMinute", 0),
+            reminderDays = run {
+                val arr = pObj.optJSONArray("reminderDays")
+                if (arr != null) {
+                    (0 until arr.length()).map { arr.getInt(it) }.toSet()
+                } else setOf(2, 3, 4, 5, 6)
+            },
             shoulderFocus = runCatching { BodyFocus.valueOf(pObj.optString("shoulderFocus", "NORMAL")) }.getOrDefault(BodyFocus.NORMAL),
             chestFocus = runCatching { BodyFocus.valueOf(pObj.optString("chestFocus", "NORMAL")) }.getOrDefault(BodyFocus.NORMAL),
             backFocus = runCatching { BodyFocus.valueOf(pObj.optString("backFocus", "NORMAL")) }.getOrDefault(BodyFocus.NORMAL),
@@ -354,6 +363,7 @@ class AppRepository(private val context: Context) {
                         name = o.getString("name"),
                         servingGrams = o.optDouble("servingGrams", 30.0).toFloat(),
                         proteinPerServing = o.optDouble("proteinPerServing", 24.0).toFloat(),
+                        category = runCatching { ProteinCategory.valueOf(o.optString("category", "POWDER")) }.getOrDefault(ProteinCategory.POWDER),
                         isCustom = o.optBoolean("isCustom", false)
                     )
                 )

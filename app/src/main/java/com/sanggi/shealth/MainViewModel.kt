@@ -25,6 +25,7 @@ import com.sanggi.shealth.model.ExerciseFeedback
 import com.sanggi.shealth.model.ExerciseProgress
 import com.sanggi.shealth.model.InBodyRecord
 import com.sanggi.shealth.model.PainArea
+import com.sanggi.shealth.model.ProteinCategory
 import com.sanggi.shealth.model.ProteinLogEntry
 import com.sanggi.shealth.model.ProteinProduct
 import com.sanggi.shealth.model.UserProfile
@@ -89,7 +90,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             getApplication(),
             profile.reminderEnabled,
             profile.reminderHour,
-            profile.reminderMinute
+            profile.reminderMinute,
+            profile.reminderDays
         )
     }
 
@@ -299,12 +301,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateAndSave { it.copy(proteinLogs = it.proteinLogs.filterNot { e -> e.id == id }) }
     }
 
-    fun addCustomProteinProduct(name: String, servingGrams: Float, proteinPerServing: Float) {
+    fun addCustomProteinProduct(name: String, servingGrams: Float, proteinPerServing: Float, category: ProteinCategory = ProteinCategory.POWDER) {
         val prod = ProteinProduct(
             id = "custom_${System.currentTimeMillis()}",
             name = name,
             servingGrams = servingGrams,
             proteinPerServing = proteinPerServing,
+            category = category,
             isCustom = true
         )
         updateAndSave { it.copy(proteinProducts = it.proteinProducts + prod) }

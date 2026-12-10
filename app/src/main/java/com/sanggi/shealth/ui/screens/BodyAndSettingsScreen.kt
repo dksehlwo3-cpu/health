@@ -52,6 +52,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import android.app.TimePickerDialog
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -482,19 +484,37 @@ private fun ProfileSafetySection(
                             onCheckedChange = { vm.updateProfile(p.copy(reminderEnabled = it)) }
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(7 to "아침 7시", 18 to "오후 6시", 19 to "오후 7시", 20 to "오후 8시").forEach { (h, lbl) ->
-                            val sel = p.reminderHour == h
+                    val ctx = LocalContext.current
+                    OutlinedButton(
+                        onClick = {
+                            TimePickerDialog(
+                                ctx,
+                                { _, h, m -> vm.updateProfile(p.copy(reminderHour = h, reminderMinute = m)) },
+                                p.reminderHour,
+                                p.reminderMinute,
+                                true
+                            ).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("알림 시간 직접 선택 (${String.format("%02d:%02d", p.reminderHour, p.reminderMinute)})", color = AccentCyan, fontSize = 12.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(1 to "일", 2 to "월", 3 to "화", 4 to "수", 5 to "목", 6 to "금", 7 to "토").forEach { (dayNum, dayLbl) ->
+                            val sel = dayNum in p.reminderDays
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (sel) AccentCyan.copy(alpha = 0.22f) else CardElevated)
-                                    .clickable { vm.updateProfile(p.copy(reminderHour = h, reminderMinute = 0)) }
+                                    .background(if (sel) AccentCyan.copy(alpha = 0.24f) else CardElevated)
+                                    .clickable {
+                                        val next = if (sel) p.reminderDays - dayNum else p.reminderDays + dayNum
+                                        vm.updateProfile(p.copy(reminderDays = next))
+                                    }
                                     .padding(vertical = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(lbl, fontSize = 11.sp, color = if (sel) AccentCyan else TextSecondary)
+                                Text(dayLbl, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) AccentCyan else TextMuted)
                             }
                         }
                     }
@@ -747,6 +767,24 @@ private fun InBodyAndTapeSection(
                             Text(analysis.summary, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AccentCyan)
                             analysis.recommendations.forEach { rec ->
                                 Text("• $rec", fontSize = 11.sp, color = TextSecondary, lineHeight = 16.sp)
+                            }
+                            if (latestMeasure != null) {
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        vm.updateProfile(
+                                            data.profile.copy(
+                                                shoulderFocus = analysis.suggestedShoulderFocus,
+                                                backFocus = analysis.suggestedBackFocus,
+                                                legFocus = analysis.suggestedLegFocus
+                                            )
+                                        )
+                                        vm.statusMessage = "체형 분석 추천 비중(어깨·등·하체)을 루틴에 바로 적용했습니다!"
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("분석된 추천 비중 루틴에 바로 적용", fontSize = 12.sp, color = AccentCyan, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }

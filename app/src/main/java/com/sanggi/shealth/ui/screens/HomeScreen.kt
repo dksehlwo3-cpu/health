@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -31,7 +32,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,6 +59,7 @@ import com.sanggi.shealth.domain.ScienceEngine
 import com.sanggi.shealth.ui.theme.AccentAmber
 import com.sanggi.shealth.ui.theme.AccentCyan
 import com.sanggi.shealth.ui.theme.AccentGreen
+import com.sanggi.shealth.ui.theme.AccentRed
 import com.sanggi.shealth.ui.theme.BorderSubtle
 import com.sanggi.shealth.ui.theme.CardDark
 import com.sanggi.shealth.ui.theme.CardElevated
@@ -61,6 +67,7 @@ import com.sanggi.shealth.ui.theme.TextMuted
 import com.sanggi.shealth.ui.theme.TextPrimary
 import com.sanggi.shealth.ui.theme.TextSecondary
 import java.util.Calendar
+import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(vm: MainViewModel) {
@@ -73,8 +80,9 @@ fun HomeScreen(vm: MainViewModel) {
     val nextSplitIdx = ScienceEngine.nextSplitIndex(data)
     val nextSplitName = ScienceEngine.splitTitles[nextSplitIdx]
     val daysGap = ScienceEngine.daysSinceLastWorkout(data)
+    val zone2 = ScienceEngine.zone2HeartRate(profile.age, profile.arrhythmiaSafe)
+    val (recDur, recDurDesc) = ScienceEngine.recommendedDuration(profile.goal)
 
-    // Weekly attendance calculation
     val cal = Calendar.getInstance()
     cal.set(Calendar.DAY_OF_WEEK, cal.firstDayOfWeek)
     cal.set(Calendar.HOUR_OF_DAY, 0)
@@ -89,7 +97,6 @@ fun HomeScreen(vm: MainViewModel) {
     val targetDays = profile.weeklyTargetDays.coerceAtLeast(1)
     val weekPct = ((weekDaysCount.toFloat() / targetDays.toFloat()) * 100f).toInt()
 
-    // Monthly volume
     val monthCal = Calendar.getInstance().apply {
         set(Calendar.DAY_OF_MONTH, 1)
         set(Calendar.HOUR_OF_DAY, 0)
@@ -99,7 +106,6 @@ fun HomeScreen(vm: MainViewModel) {
     val monthSessions = data.workoutSessions.filter { it.dateMillis >= monthStart }
     val monthTotalVol = monthSessions.sumOf { it.totalVolumeKg.toDouble() }.toFloat()
 
-    // Protein today
     val todayKey = vm.todayDateKey()
     val todayProtein = data.proteinLogs.filter { it.dateKey == todayKey }.sumOf { it.proteinGrams.toDouble() }.toFloat()
     val proteinGoal = (profile.weightKg * profile.goal.proteinPerKg).coerceAtLeast(60f)
@@ -117,10 +123,10 @@ fun HomeScreen(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("상기s_헬스", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text("상기s_헬스", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
                     Text(
-                        if (profile.arrhythmiaSafe) "부정맥 안전 호흡 · 초절전 오프라인"
-                        else "${profile.goal.label} · 초절전 오프라인",
+                        if (profile.arrhythmiaSafe) "부정맥 안전 모드 · Zone 2 ${zone2.minBpm}~${zone2.maxBpm} bpm"
+                        else "${profile.goal.label} · Zone 2 ${zone2.minBpm}~${zone2.maxBpm} bpm",
                         fontSize = 12.sp,
                         color = AccentCyan
                     )
@@ -129,11 +135,12 @@ fun HomeScreen(vm: MainViewModel) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(CardElevated)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
                         .clickable { vm.selectedTab = 3 }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        "${ScienceEngine.formatKg(profile.weightKg)}kg · 통증 ${profile.painAreas.size}곳 보호",
+                        "${ScienceEngine.formatKg(profile.weightKg)}kg · 보호 ${profile.painAreas.size}곳",
                         fontSize = 12.sp,
                         color = TextSecondary
                     )
@@ -141,23 +148,64 @@ fun HomeScreen(vm: MainViewModel) {
             }
         }
 
-        // Hero Start Workout Card
+        // Gradient Hero Start Workout Card
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CardDark),
-                shape = RoundedCornerShape(20.dp),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, AccentCyan.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF162235), Color(0xFF121824))
+                        )
+                    )
+                    .border(1.dp, AccentCyan.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                    .padding(18.dp)
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.FitnessCenter, null, tint = AccentCyan, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("다음 순환 루틴", fontSize = 13.sp, color = AccentCyan, fontWeight = FontWeight.SemiBold)
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.FitnessCenter, null, tint = AccentCyan, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("다음 순환 루틴", fontSize = 12.sp, color = AccentCyan, fontWeight = FontWeight.Bold)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (chosenDuration == recDur) AccentGreen else CardElevated)
+                                    .clickable { chosenDuration = recDur }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    "추천 ${recDur}분",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (chosenDuration == recDur) Color(0xFF041C0E) else AccentGreen
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (chosenDuration <= 20) AccentAmber else CardElevated)
+                                    .clickable { chosenDuration = 20 }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    "20분 컷",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (chosenDuration <= 20) Color(0xFF1F1200) else AccentAmber
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text(nextSplitName, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text(nextSplitName, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
 
                     if (daysGap != null && daysGap >= 7) {
                         Spacer(Modifier.height(8.dp))
@@ -165,11 +213,11 @@ fun HomeScreen(vm: MainViewModel) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(AccentAmber.copy(alpha = 0.15f))
+                                .background(AccentAmber.copy(alpha = 0.16f))
                                 .padding(10.dp)
                         ) {
                             Text(
-                                "${daysGap}일 만의 복귀네요! 부상 방지를 위해 80% 안전 무게로 자동 조절됩니다.",
+                                "${daysGap}일 만의 복귀라 부상 방지용 80% 안전 무게로 자동 조절됩니다.",
                                 fontSize = 12.sp,
                                 color = AccentAmber
                             )
@@ -177,36 +225,36 @@ fun HomeScreen(vm: MainViewModel) {
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    Text("오늘 운동 가능 시간", fontSize = 12.sp, color = TextSecondary)
-                    Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        listOf(20 to "20분 최소", 30 to "30분", 45 to "45분", 60 to "60분").forEach { (min, label) ->
-                            val selected = chosenDuration == min
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) AccentCyan else CardElevated)
-                                    .clickable { chosenDuration = min }
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    label,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selected) Color(0xFF04131E) else TextSecondary
-                                )
-                            }
+                        Column {
+                            Text("운동 시간 자유 설정", fontSize = 12.sp, color = TextSecondary)
+                            Text(recDurDesc, fontSize = 10.sp, color = AccentGreen)
                         }
+                        Text("${chosenDuration}분", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = AccentCyan)
                     }
+                    Slider(
+                        value = chosenDuration.toFloat(),
+                        onValueChange = { v ->
+                            val snapped = ((v / 5f).roundToInt() * 5).coerceIn(10, 120)
+                            chosenDuration = snapped
+                        },
+                        valueRange = 10f..120f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = AccentCyan,
+                            activeTrackColor = AccentCyan,
+                            inactiveTrackColor = CardElevated
+                        )
+                    )
 
-                    Spacer(Modifier.height(14.dp))
                     Button(
-                        onClick = { vm.startWorkout(chosenDuration) },
+                        onClick = {
+                            vm.updateProfile(profile.copy(preferredDurationMin = chosenDuration))
+                            vm.startWorkout(chosenDuration)
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -216,7 +264,7 @@ fun HomeScreen(vm: MainViewModel) {
                         Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF04131E), modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (vm.currentPlan != null) "진행 중인 운동 이어하기" else "오늘 운동 시작하기",
+                            if (vm.currentPlan != null) "진행 중인 운동 이어하기" else "오늘 운동 시작하기 (${chosenDuration}분)",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF04131E)
@@ -226,7 +274,7 @@ fun HomeScreen(vm: MainViewModel) {
             }
         }
 
-        // Weekly Bonus Gauge & Volume Metaphor
+        // Circular Ring Gauges Row
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -234,114 +282,99 @@ fun HomeScreen(vm: MainViewModel) {
             ) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = CardDark),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f).border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text("이번 주 출석", fontSize = 12.sp, color = TextSecondary)
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RingGauge(
+                            progress = (weekDaysCount.toFloat() / targetDays.toFloat()).coerceIn(0f, 1f),
+                            color = if (weekDaysCount > targetDays) AccentAmber else AccentGreen,
+                            centerText = "${weekPct}%"
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("주간 출석", fontSize = 12.sp, color = TextSecondary)
+                            Text("${weekDaysCount} / ${targetDays}일", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                             Text(
-                                "${weekDaysCount}일",
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (weekDaysCount >= targetDays) AccentGreen else TextPrimary
+                                if (weekDaysCount > targetDays) "보너스 달성!" else "기준 채우기",
+                                fontSize = 11.sp,
+                                color = if (weekDaysCount > targetDays) AccentAmber else AccentGreen
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text("/ 기준 ${targetDays}일", fontSize = 12.sp, color = TextMuted)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { (weekDaysCount.toFloat() / targetDays.toFloat()).coerceIn(0f, 1f) },
-                            color = if (weekDaysCount > targetDays) AccentAmber else AccentGreen,
-                            trackColor = CardElevated,
-                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            if (weekDaysCount > targetDays) "보너스 출석 ${weekPct}%!" else "달성률 ${weekPct}%",
-                            fontSize = 11.sp,
-                            color = if (weekDaysCount > targetDays) AccentAmber else AccentGreen,
-                            fontWeight = FontWeight.SemiBold
-                        )
                     }
                 }
 
                 Card(
                     colors = CardDefaults.cardColors(containerColor = CardDark),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
                         .clickable { vm.selectedTab = 2 }
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text("오늘 단백질", fontSize = 12.sp, color = TextSecondary)
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                "${todayProtein.toInt()}g",
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (todayProtein >= proteinGoal) AccentGreen else AccentCyan
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("/ ${proteinGoal.toInt()}g", fontSize = 12.sp, color = TextMuted)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { (todayProtein / proteinGoal).coerceIn(0f, 1f) },
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RingGauge(
+                            progress = (todayProtein / proteinGoal).coerceIn(0f, 1f),
                             color = if (todayProtein >= proteinGoal) AccentGreen else AccentCyan,
-                            trackColor = CardElevated,
-                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                            centerText = "${((todayProtein / proteinGoal) * 100f).toInt().coerceAtMost(999)}%"
                         )
-                        Spacer(Modifier.height(6.dp))
-                        val rem = (proteinGoal - todayProtein).coerceAtLeast(0f).toInt()
-                        Text(
-                            if (rem == 0) "목표 달성!" else "${rem}g 더 챙기기 →",
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("오늘 단백질", fontSize = 12.sp, color = TextSecondary)
+                            Text("${todayProtein.toInt()}g", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Text("/ ${proteinGoal.toInt()}g 목표", fontSize = 11.sp, color = TextMuted)
+                        }
                     }
                 }
             }
         }
 
-        // Fun Metaphor & Past vs Today Highlight
+        // Zone 2 Heart Rate + Volume Metaphor
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Favorite, null, tint = AccentRed, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("내 나이(${profile.age}세) 유산소 Zone 2 목표 심박수", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    }
+                    Text(
+                        "${zone2.minBpm} ~ ${zone2.maxBpm} bpm",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = AccentGreen
+                    )
+                    Text(zone2.guideText, fontSize = 11.sp, color = TextSecondary)
+                }
+            }
+        }
+
+        // Monthly Volume Metaphor
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Bolt, null, tint = AccentAmber, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("이번 달 총 운동량", fontSize = 13.sp, color = TextSecondary)
+                        Text("이번 달 누적 운동량", fontSize = 13.sp, color = TextSecondary)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "${ScienceEngine.formatKg(monthTotalVol)} kg",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                    Text(
-                        ScienceEngine.volumeMetaphor(monthTotalVol),
-                        fontSize = 13.sp,
-                        color = AccentAmber,
-                        fontWeight = FontWeight.Medium
-                    )
-
-                    val latestProg = data.exerciseProgress.values.maxByOrNull { it.lastDateMillis }
-                    if (latestProg != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "최근 성장: ${latestProg.lastWeightKg.toInt()}kg × ${latestProg.lastReps}회 기록 중",
-                            fontSize = 12.sp,
-                            color = AccentGreen
-                        )
-                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("${ScienceEngine.formatKg(monthTotalVol)} kg", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text(ScienceEngine.volumeMetaphor(monthTotalVol), fontSize = 13.sp, color = AccentAmber, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -350,23 +383,19 @@ fun HomeScreen(vm: MainViewModel) {
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.TrendingUp, null, tint = AccentCyan, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("최근 운동 볼륨 그래프 (무게 × 횟수)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text("최근 운동 볼륨 그래프", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     }
                     Spacer(Modifier.height(12.dp))
                     val recent = data.workoutSessions.takeLast(7)
                     if (recent.isEmpty()) {
-                        Text(
-                            "첫 운동을 완료하면 성장 그래프가 자동으로 그려집니다.",
-                            fontSize = 12.sp,
-                            color = TextMuted
-                        )
+                        Text("첫 운동을 완료하면 성장 그래프가 그려집니다.", fontSize = 12.sp, color = TextMuted)
                     } else {
                         val maxVol = recent.maxOf { it.totalVolumeKg }.coerceAtLeast(100f)
                         Canvas(modifier = Modifier.fillMaxWidth().height(90.dp)) {
@@ -383,8 +412,6 @@ fun HomeScreen(vm: MainViewModel) {
                                 )
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text("파랑: 일반 운동 · 노랑: 20분 최소 출석", fontSize = 11.sp, color = TextMuted)
                     }
                 }
             }
@@ -398,17 +425,38 @@ fun HomeScreen(vm: MainViewModel) {
 }
 
 @Composable
+private fun RingGauge(progress: Float, color: Color, centerText: String) {
+    Box(modifier = Modifier.size(50.dp), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawArc(
+                color = CardElevated,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = Stroke(width = 7f, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = color,
+                startAngle = -90f,
+                sweepAngle = 360f * progress,
+                useCenter = false,
+                style = Stroke(width = 7f, cap = StrokeCap.Round)
+            )
+        }
+        Text(centerText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+    }
+}
+
+@Composable
 private fun MonthlyAttendanceCard(sessionDays: List<Pair<Long, Boolean>>) {
     val now = Calendar.getInstance()
     val year = now.get(Calendar.YEAR)
     val month = now.get(Calendar.MONTH)
     val daysInMonth = now.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val firstCal = Calendar.getInstance().apply {
-        set(year, month, 1)
-    }
+    val firstCal = Calendar.getInstance().apply { set(year, month, 1) }
     val startOffset = firstCal.get(Calendar.DAY_OF_WEEK) - 1
 
-    val dayStatus = mutableMapOf<Int, Boolean>() // dayOfMonth -> isMinimalOnly
+    val dayStatus = mutableMapOf<Int, Boolean>()
     sessionDays.forEach { (millis, isMin) ->
         val c = Calendar.getInstance().apply { timeInMillis = millis }
         if (c.get(Calendar.YEAR) == year && c.get(Calendar.MONTH) == month) {
@@ -420,14 +468,14 @@ private fun MonthlyAttendanceCard(sessionDays: List<Pair<Long, Boolean>>) {
 
     Card(
         colors = CardDefaults.cardColors(containerColor = CardDark),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.CalendarMonth, null, tint = AccentGreen, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("${month + 1}월 출석 도장 (20분 최소 모드도 인정!)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                Text("${month + 1}월 출석 도장", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
             }
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -443,10 +491,7 @@ private fun MonthlyAttendanceCard(sessionDays: List<Pair<Long, Boolean>>) {
                     for (c in 0 until 7) {
                         val cellIdx = r * 7 + c
                         val day = cellIdx - startOffset + 1
-                        Box(
-                            modifier = Modifier.weight(1f).aspectRatio(1.2f),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(modifier = Modifier.weight(1f).aspectRatio(1.2f), contentAlignment = Alignment.Center) {
                             if (day in 1..daysInMonth) {
                                 val status = dayStatus[day]
                                 val bg = when (status) {
@@ -460,10 +505,7 @@ private fun MonthlyAttendanceCard(sessionDays: List<Pair<Long, Boolean>>) {
                                     false -> AccentGreen
                                 }
                                 Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(bg),
+                                    modifier = Modifier.size(28.dp).clip(CircleShape).background(bg),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text("$day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = txtColor)
