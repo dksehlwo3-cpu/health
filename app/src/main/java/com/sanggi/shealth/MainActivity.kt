@@ -1,6 +1,11 @@
 package com.sanggi.shealth
 
 import android.Manifest
+import android.content.Intent
+import android.view.WindowManager
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.runtime.mutableStateOf
+import com.sanggi.shealth.service.WorkoutService
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -42,6 +47,13 @@ import com.sanggi.shealth.ui.theme.TextPrimary
 
 class MainActivity : ComponentActivity() {
 
+    private val openWorkoutRequest = mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_WORKOUT, false)) openWorkoutRequest.value = true
+    }
+
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -49,6 +61,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        WorkoutService.ensureChannels(this)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_WORKOUT, false) == true) openWorkoutRequest.value = true
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -63,17 +77,35 @@ class MainActivity : ComponentActivity() {
                 val vm: MainViewModel = viewModel()
                 val snackbarHostState = remember { SnackbarHostState() }
 
+                val keepOn = vm.currentPlan != null && vm.appData.profile.keepScreenOn
+                LaunchedEffect(keepOn) {
+                    if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+
+                val openReq = openWorkoutRequest.value
+                LaunchedEffect(openReq) {
+                    if (openReq) {
+                        if (vm.currentPlan != null) vm.selectedTab = 1
+                        openWorkoutRequest.value = false
+                    }
+                }
+
                 val msg = vm.statusMessage
                 LaunchedEffect(msg) {
                     if (msg != null) {
-                        snackbarHostState.showSnackbar(msg)
+                        snackbarHostState.showSnackbar(
+                            message = msg,
+                            withDismissAction = true,
+                            duration = if (msg.contains("\n")) SnackbarDuration.Long else SnackbarDuration.Short
+                        )
                         vm.statusMessage = null
                     }
                 }
 
                 val tabs = listOf(
                     "홈" to Icons.Rounded.Home,
-                    "운동" to Icons.Rounded.FitnessCenter,
+                    (if (vm.currentPlan != null) "운동 중" else "운동") to Icons.Rounded.FitnessCenter,
                     "단백질" to Icons.Rounded.LocalDining,
                     "설정·측정" to Icons.Rounded.Tune
                 )
@@ -112,5 +144,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_WORKOUT = "open_workout"
     }
 }

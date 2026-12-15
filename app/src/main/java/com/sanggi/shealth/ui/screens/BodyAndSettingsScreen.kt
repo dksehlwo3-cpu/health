@@ -65,6 +65,10 @@ import com.sanggi.shealth.model.BodyFocus
 import com.sanggi.shealth.model.FitnessGoal
 import com.sanggi.shealth.model.Gender
 import com.sanggi.shealth.model.PainArea
+import com.sanggi.shealth.model.RestAlertMode
+import com.sanggi.shealth.model.WeightUnit
+import com.sanggi.shealth.ui.components.SChip
+import androidx.compose.material3.Slider
 import com.sanggi.shealth.ui.components.BodyTapeGuideDiagram
 import com.sanggi.shealth.ui.components.ExerciseDiagramBox
 import com.sanggi.shealth.ui.theme.AccentAmber
@@ -298,6 +302,11 @@ private fun ProfileSafetySection(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 운동 · 타이머 설정
+        item {
+            WorkoutPrefsCard(vm)
+        }
+
         // Basic Body Info
         item {
             Card(colors = CardDefaults.cardColors(containerColor = CardDark), shape = RoundedCornerShape(16.dp)) {
@@ -384,9 +393,9 @@ private fun ProfileSafetySection(
                         }
                     }
 
-                    Text("주간 100% 기준 일수 (넘기면 보너스 출석!)", fontSize = 12.sp, color = TextSecondary)
+                    Text("주 몇 일 운동할까요? (일수에 맞춰 루틴 구성이 바뀌어요)", fontSize = 12.sp, color = TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (2..7).forEach { d ->
+                        (2..6).forEach { d ->
                             val sel = p.weeklyTargetDays == d
                             Box(
                                 modifier = Modifier
@@ -400,6 +409,19 @@ private fun ProfileSafetySection(
                                 Text("${d}일", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFF041C0E) else TextSecondary)
                             }
                         }
+                    }
+                    val prog = ScienceEngine.programFor(p.weeklyTargetDays)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AccentGreen.copy(alpha = 0.10f))
+                            .padding(10.dp)
+                    ) {
+                        Text(prog.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AccentGreen)
+                        Text(prog.desc, fontSize = 11.sp, color = TextSecondary)
+                        Text(prog.keys.mapIndexed { i, k -> "${i + 1}일 ${ScienceEngine.templates[k]?.short ?: k}" }.joinToString(" → "), fontSize = 11.sp, color = TextPrimary)
+                        if (p.weeklyTargetDays >= 5) Text("주 5~6일은 하루 시간을 40~50분으로 짧게 잡는 게 오래 가요. 피곤한 날은 20분 컷도 출석으로 인정!", fontSize = 10.sp, color = TextMuted)
                     }
                 }
             }
@@ -884,5 +906,94 @@ private fun GymEquipmentSection(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun WorkoutPrefsCard(vm: MainViewModel) {
+    val p = vm.appData.profile
+    var restDialog by remember { mutableStateOf(false) }
+    Card(colors = CardDefaults.cardColors(containerColor = CardDark), shape = RoundedCornerShape(16.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("운동 · 휴식 타이머 설정", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+
+            Text("기본 무게 단위 (기구마다 운동 화면에서 따로 바꿀 수 있어요)", fontSize = 12.sp, color = TextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                WeightUnit.entries.forEach { u ->
+                    SChip(
+                        when (u) { WeightUnit.KG -> "kg"; WeightUnit.LB -> "lb (파운드)"; WeightUnit.STACK -> "칸(핀 번호)" },
+                        selected = p.defaultUnit == u
+                    ) { vm.updateProfile(p.copy(defaultUnit = u)) }
+                }
+            }
+
+            Text("휴식 시간", fontSize = 12.sp, color = TextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SChip("운동별 자동 추천", selected = p.autoRest) { vm.updateProfile(p.copy(autoRest = true)) }
+                SChip("항상 ${ScienceEngine.formatClock(p.defaultRestSec)} ▾", selected = !p.autoRest) { restDialog = true }
+            }
+
+            Text("휴식 끝 알림 방식", fontSize = 12.sp, color = TextSecondary)
+            RestAlertMode.entries.forEach { m ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (p.restAlertMode == m) AccentCyan.copy(alpha = 0.16f) else CardElevated)
+                        .clickable { vm.updateProfile(p.copy(restAlertMode = m)) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(m.label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (p.restAlertMode == m) AccentCyan else TextPrimary)
+                        Text(m.desc, fontSize = 11.sp, color = TextSecondary)
+                    }
+                    if (p.restAlertMode == m) Icon(Icons.Rounded.CheckCircle, null, tint = AccentCyan)
+                }
+            }
+
+            Text("알림 소리 크기 ${(p.restAlertVolume * 100).toInt()}%", fontSize = 12.sp, color = TextSecondary)
+            Slider(
+                value = p.restAlertVolume,
+                onValueChange = { vm.updateProfile(p.copy(restAlertVolume = it)) },
+                valueRange = 0.2f..1f
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("휴식 시간 자동 학습", fontSize = 13.sp, color = TextPrimary)
+                    Text("실제로 쉰 시간을 보고 운동별 휴식을 알아서 맞춰요 (직접 정한 운동은 그대로)", fontSize = 10.sp, color = TextMuted)
+                }
+                Switch(checked = p.autoLearnRest, onCheckedChange = { vm.updateProfile(p.copy(autoLearnRest = it)) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("운동 중 화면 꺼짐 방지", fontSize = 13.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+                Switch(checked = p.keepScreenOn, onCheckedChange = { vm.updateProfile(p.copy(keepScreenOn = it)) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("끝나기 3초 전부터 틱 소리", fontSize = 13.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+                Switch(checked = p.restPreBeep, onCheckedChange = { vm.updateProfile(p.copy(restPreBeep = it)) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("첫 두 종목 워밍업 세트 자동 추가", fontSize = 13.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+                Switch(checked = p.warmupSets, onCheckedChange = { vm.updateProfile(p.copy(warmupSets = it)) })
+            }
+            OutlinedButton(onClick = { vm.testRestAlert() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                Text("🎧 이어폰 끼고 알림음 테스트", color = AccentCyan)
+            }
+            Text(
+                "소리는 '내비게이션 안내' 음량으로 나와요. 안 들리면 미디어 음량을 올리고, 휴대폰 설정 > 배터리에서 이 앱을 '제한 없음'으로 두면 더 확실해요.",
+                fontSize = 10.sp,
+                color = TextMuted
+            )
+        }
+    }
+    if (restDialog) {
+        RestPickerDialog(
+            title = "모든 운동 기본 휴식 시간",
+            current = p.defaultRestSec,
+            showRemember = false,
+            onDismiss = { restDialog = false },
+            onConfirm = { sec, _ -> vm.updateProfile(p.copy(autoRest = false, defaultRestSec = sec)); restDialog = false }
+        )
     }
 }

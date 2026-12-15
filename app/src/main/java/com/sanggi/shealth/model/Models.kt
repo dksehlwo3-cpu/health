@@ -58,7 +58,13 @@ enum class DiagramType {
     CRUNCH_MACHINE,
     PLANK,
     INCLINE_WALK,
-    BIKE
+    BIKE,
+    CALF_RAISE,
+    HIP_THRUST,
+    BACK_EXTENSION,
+    DEAD_BUG,
+    OVERHEAD_TRICEP,
+    REVERSE_FLY
 }
 
 enum class ExerciseFeedback(val label: String) {
@@ -72,6 +78,27 @@ enum class BodyFocus(val label: String) {
     NORMAL("보통"),
     REDUCE("줄이기(-1세트)")
 }
+
+enum class WeightUnit(val label: String, val convertible: Boolean) {
+    KG("kg", true),
+    LB("lb", true),
+    STACK("칸", false)
+}
+
+enum class RestAlertMode(val label: String, val desc: String) {
+    SOUND_VOICE("소리 + 음성", "삐삐 소리 후 '휴식 끝, 다음 세트' 음성 안내"),
+    SOUND("소리만", "이어폰/스피커로 삐삐 소리"),
+    VIBRATE("진동만", "소리 없이 진동")
+}
+
+/** 기구별로 기억하는 개인 설정 (헬스장마다 단위·눈금이 다르기 때문) */
+data class ExerciseSetting(
+    val unit: WeightUnit? = null,
+    val step: Float? = null,
+    val restSec: Int? = null,
+    /** 사용자가 직접 정한 휴식이면 자동 학습이 덮어쓰지 않음 */
+    val restManual: Boolean = false
+)
 
 enum class ProteinCategory(val label: String) {
     POWDER("프로틴 파우더"),
@@ -98,7 +125,16 @@ data class UserProfile(
     val shoulderFocus: BodyFocus = BodyFocus.NORMAL,
     val chestFocus: BodyFocus = BodyFocus.NORMAL,
     val backFocus: BodyFocus = BodyFocus.NORMAL,
-    val legFocus: BodyFocus = BodyFocus.NORMAL
+    val legFocus: BodyFocus = BodyFocus.NORMAL,
+    val defaultUnit: WeightUnit = WeightUnit.KG,
+    val autoRest: Boolean = true,
+    val defaultRestSec: Int = 90,
+    val restAlertMode: RestAlertMode = RestAlertMode.SOUND_VOICE,
+    val restAlertVolume: Float = 0.9f,
+    val restPreBeep: Boolean = true,
+    val warmupSets: Boolean = true,
+    val autoLearnRest: Boolean = true,
+    val keepScreenOn: Boolean = true
 )
 
 data class Exercise(
@@ -130,27 +166,38 @@ data class Exercise(
 
 data class ExerciseProgress(
     val exerciseId: String,
-    val lastWeightKg: Float,
+    val lastWeight: Float,
+    val unit: WeightUnit = WeightUnit.KG,
     val lastReps: Int,
     val lastDateMillis: Long,
     val suggestIncrease: Boolean = false,
     val suggestDecrease: Boolean = false,
-    val lastFeedback: ExerciseFeedback = ExerciseFeedback.GOOD
+    val lastFeedback: ExerciseFeedback = ExerciseFeedback.GOOD,
+    /** 다음 처방 (0이면 예전 방식으로 계산) */
+    val nextWeight: Float = 0f,
+    val nextReps: Int = 0,
+    val failStreak: Int = 0,
+    /** UP_REPS / UP_WEIGHT / HOLD / DOWN */
+    val trend: String = ""
 )
 
 data class SetLog(
     val setNumber: Int,
-    val weightKg: Float,
+    val weight: Float,
     val reps: Int,
-    val completed: Boolean = false
+    val completed: Boolean = false,
+    val isWarmup: Boolean = false
 )
 
 data class ActiveExerciseState(
     val exercise: Exercise,
-    val recommendedWeightKg: Float,
+    val unit: WeightUnit,
+    val step: Float,
+    val recommendedWeight: Float,
     val targetRepMin: Int,
     val targetRepMax: Int,
     val restSec: Int,
+    val prescribedReps: Int = 0,
     val isDeloadRecommended: Boolean = false,
     val weightHint: String = "",
     val sets: List<SetLog>,
@@ -164,8 +211,10 @@ data class CompletedExerciseRecord(
     val exerciseNameKo: String,
     val setsCount: Int,
     val totalVolumeKg: Float,
-    val maxWeightKg: Float,
-    val feedback: ExerciseFeedback? = null
+    val maxWeight: Float,
+    val unit: WeightUnit = WeightUnit.KG,
+    val feedback: ExerciseFeedback? = null,
+    val setsDetail: List<SetLog> = emptyList()
 )
 
 data class WorkoutSession(
@@ -176,7 +225,10 @@ data class WorkoutSession(
     val durationMin: Int,
     val totalVolumeKg: Float,
     val isMinimalMode: Boolean,
-    val exercises: List<CompletedExerciseRecord>
+    val exercises: List<CompletedExerciseRecord>,
+    val startMillis: Long = dateMillis - durationMin * 60_000L,
+    val durationSec: Int = durationMin * 60,
+    val templateKey: String = ""
 )
 
 data class InBodyRecord(
@@ -223,6 +275,7 @@ data class ProteinLogEntry(
 data class AppData(
     val profile: UserProfile = UserProfile(),
     val ownedEquipmentIds: Set<String> = emptySet(),
+    val exerciseSettings: Map<String, ExerciseSetting> = emptyMap(),
     val machinePhotoPaths: Map<String, String> = emptyMap(),
     val exerciseProgress: Map<String, ExerciseProgress> = emptyMap(),
     val workoutSessions: List<WorkoutSession> = emptyList(),

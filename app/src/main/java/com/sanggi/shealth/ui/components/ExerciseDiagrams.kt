@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,289 +26,229 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sanggi.shealth.model.DiagramType
-import com.sanggi.shealth.ui.theme.AccentAmber
-import com.sanggi.shealth.ui.theme.AccentCyan
-import com.sanggi.shealth.ui.theme.AccentGreen
 import com.sanggi.shealth.ui.theme.BorderSubtle
 import com.sanggi.shealth.ui.theme.CardElevated
-import com.sanggi.shealth.ui.theme.TextMuted
+
+private enum class MuscleZone {
+    CHEST, UPPER_CHEST, FRONT_DELT, SIDE_DELT, REAR_DELT,
+    BICEPS, TRICEPS, ABS, LATS, UPPER_BACK,
+    GLUTES, QUADS, HAMSTRINGS, CALVES, HEART
+}
+
+private data class MuscleTargetSpec(
+    val isBackView: Boolean,
+    val labelKo: String,
+    val primary: Set<MuscleZone>,
+    val secondary: Set<MuscleZone> = emptySet()
+)
+
+private fun targetSpecFor(type: DiagramType): MuscleTargetSpec = when (type) {
+    DiagramType.CHEST_PRESS -> MuscleTargetSpec(false, "대흉근 · 삼두", setOf(MuscleZone.CHEST), setOf(MuscleZone.FRONT_DELT, MuscleZone.TRICEPS))
+    DiagramType.PEC_DECK -> MuscleTargetSpec(false, "대흉근 안쪽", setOf(MuscleZone.CHEST), setOf(MuscleZone.FRONT_DELT))
+    DiagramType.INCLINE_PRESS -> MuscleTargetSpec(false, "윗가슴 · 전면어깨", setOf(MuscleZone.UPPER_CHEST), setOf(MuscleZone.CHEST, MuscleZone.FRONT_DELT))
+    DiagramType.LAT_PULLDOWN -> MuscleTargetSpec(true, "광배근 · 이두", setOf(MuscleZone.LATS), setOf(MuscleZone.UPPER_BACK, MuscleZone.BICEPS))
+    DiagramType.SEATED_ROW -> MuscleTargetSpec(true, "등중앙 · 광배", setOf(MuscleZone.UPPER_BACK, MuscleZone.LATS), setOf(MuscleZone.REAR_DELT))
+    DiagramType.SHOULDER_PRESS -> MuscleTargetSpec(false, "전면·측면 삼각근", setOf(MuscleZone.FRONT_DELT, MuscleZone.SIDE_DELT), setOf(MuscleZone.TRICEPS))
+    DiagramType.LATERAL_RAISE -> MuscleTargetSpec(false, "측면 삼각근", setOf(MuscleZone.SIDE_DELT), setOf(MuscleZone.UPPER_BACK))
+    DiagramType.FACE_PULL -> MuscleTargetSpec(true, "후면어깨 · 승모", setOf(MuscleZone.REAR_DELT, MuscleZone.UPPER_BACK), emptySet())
+    DiagramType.LEG_PRESS -> MuscleTargetSpec(false, "대퇴사두 · 둔근", setOf(MuscleZone.QUADS), setOf(MuscleZone.GLUTES, MuscleZone.CALVES))
+    DiagramType.LEG_EXTENSION -> MuscleTargetSpec(false, "대퇴사두(앞허벅지)", setOf(MuscleZone.QUADS), emptySet())
+    DiagramType.LEG_CURL -> MuscleTargetSpec(true, "햄스트링(뒷허벅지)", setOf(MuscleZone.HAMSTRINGS), setOf(MuscleZone.CALVES))
+    DiagramType.HIP_ABDUCTION -> MuscleTargetSpec(true, "중둔근 · 엉덩이", setOf(MuscleZone.GLUTES), emptySet())
+    DiagramType.BICEP_CURL -> MuscleTargetSpec(false, "상완이두근", setOf(MuscleZone.BICEPS), emptySet())
+    DiagramType.TRICEP_PUSHDOWN -> MuscleTargetSpec(true, "상완삼두근", setOf(MuscleZone.TRICEPS), emptySet())
+    DiagramType.CRUNCH_MACHINE -> MuscleTargetSpec(false, "복직근(코어)", setOf(MuscleZone.ABS), emptySet())
+    DiagramType.PLANK -> MuscleTargetSpec(false, "코어 전체", setOf(MuscleZone.ABS), setOf(MuscleZone.FRONT_DELT, MuscleZone.QUADS))
+    DiagramType.INCLINE_WALK -> MuscleTargetSpec(true, "둔근 · 종아리 · 심폐", setOf(MuscleZone.GLUTES, MuscleZone.CALVES), setOf(MuscleZone.HAMSTRINGS, MuscleZone.HEART))
+    DiagramType.BIKE -> MuscleTargetSpec(false, "대퇴사두 · 심폐", setOf(MuscleZone.QUADS, MuscleZone.HEART), setOf(MuscleZone.CALVES))
+    DiagramType.CALF_RAISE -> MuscleTargetSpec(true, "종아리(비복근)", setOf(MuscleZone.CALVES), emptySet())
+    DiagramType.HIP_THRUST -> MuscleTargetSpec(true, "대둔근 · 햄스트링", setOf(MuscleZone.GLUTES), setOf(MuscleZone.HAMSTRINGS))
+    DiagramType.BACK_EXTENSION -> MuscleTargetSpec(true, "척추기립근 · 둔근", setOf(MuscleZone.UPPER_BACK, MuscleZone.GLUTES), setOf(MuscleZone.HAMSTRINGS))
+    DiagramType.DEAD_BUG -> MuscleTargetSpec(false, "복부 깊은 코어", setOf(MuscleZone.ABS), emptySet())
+    DiagramType.OVERHEAD_TRICEP -> MuscleTargetSpec(true, "삼두 장두", setOf(MuscleZone.TRICEPS), emptySet())
+    DiagramType.REVERSE_FLY -> MuscleTargetSpec(true, "후면어깨 · 능형근", setOf(MuscleZone.REAR_DELT), setOf(MuscleZone.UPPER_BACK))
+}
 
 @Composable
 fun ExerciseDiagramBox(
     diagramType: DiagramType,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "exercise_motion")
-    val t by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
+    val transition = rememberInfiniteTransition(label = "musclePulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            animation = tween(900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "t"
+        label = "pulse"
     )
+    val spec = targetSpecFor(diagramType)
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF192232), Color(0xFF0F1520))
+                    listOf(CardElevated, Color(0xFF10141D))
                 )
             )
-            .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
+            .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
             .padding(6.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val machineFrame = Color(0xFF334155)
-            val machinePad = Color(0xFF475569)
-            val bodyBase = Color(0xFFCBD5E1)
-            val muscleGlow = AccentCyan.copy(alpha = 0.85f)
-            val muscleHalo = AccentCyan.copy(alpha = 0.22f)
+            val cx = w * 0.5f
 
-            fun lerp(a: Float, b: Float, f: Float) = a + (b - a) * f
+            val bodyFill = Color(0xFF283244)
+            val bodyStroke = Color(0xFF475569)
+            val primaryColor = Color(0xFFEF4444).copy(alpha = pulse)
+            val secondaryColor = Color(0xFFF59E0B).copy(alpha = 0.72f)
 
-            fun limb(from: Offset, to: Offset, thickness: Float, color: Color = bodyBase) {
-                drawLine(color, from, to, strokeWidth = thickness, cap = StrokeCap.Round)
+            fun zoneColor(z: MuscleZone): Color? = when {
+                z in spec.primary -> primaryColor
+                z in spec.secondary -> secondaryColor
+                else -> null
             }
 
-            fun head(cx: Float, cy: Float) {
-                drawCircle(bodyBase, radius = w * 0.078f, center = Offset(cx, cy))
-            }
+            // Head
+            drawCircle(color = bodyFill, radius = w * 0.085f, center = Offset(cx, h * 0.12f))
+            drawCircle(color = bodyStroke, radius = w * 0.085f, center = Offset(cx, h * 0.12f), style = Stroke(1.5f))
 
-            fun muscleSpot(cx: Float, cy: Float, r: Float) {
-                drawCircle(muscleHalo, radius = r * 1.65f, center = Offset(cx, cy))
-                drawCircle(muscleGlow, radius = r, center = Offset(cx, cy))
-            }
+            // Torso base
+            drawRoundRect(
+                color = bodyFill,
+                topLeft = Offset(cx - w * 0.17f, h * 0.21f),
+                size = Size(w * 0.34f, h * 0.30f),
+                cornerRadius = CornerRadius(10f, 10f)
+            )
+            // Arms base
+            drawRoundRect(color = bodyFill, topLeft = Offset(cx - w * 0.28f, h * 0.22f), size = Size(w * 0.085f, h * 0.26f), cornerRadius = CornerRadius(8f, 8f))
+            drawRoundRect(color = bodyFill, topLeft = Offset(cx + w * 0.195f, h * 0.22f), size = Size(w * 0.085f, h * 0.26f), cornerRadius = CornerRadius(8f, 8f))
+            // Legs base
+            drawRoundRect(color = bodyFill, topLeft = Offset(cx - w * 0.15f, h * 0.52f), size = Size(w * 0.125f, h * 0.34f), cornerRadius = CornerRadius(8f, 8f))
+            drawRoundRect(color = bodyFill, topLeft = Offset(cx + w * 0.025f, h * 0.52f), size = Size(w * 0.125f, h * 0.34f), cornerRadius = CornerRadius(8f, 8f))
 
-            // Floor baseline
-            drawLine(machineFrame.copy(alpha = 0.5f), Offset(w * 0.08f, h * 0.90f), Offset(w * 0.92f, h * 0.90f), 3f, StrokeCap.Round)
-
-            when (diagramType) {
-                DiagramType.CHEST_PRESS, DiagramType.INCLINE_PRESS -> {
-                    // Machine frame & seat
-                    drawRoundRect(machineFrame, Offset(w * 0.16f, h * 0.22f), Size(w * 0.08f, h * 0.68f), CornerRadius(6f, 6f))
-                    drawRoundRect(machinePad, Offset(w * 0.22f, h * 0.32f), Size(w * 0.07f, h * 0.36f), CornerRadius(6f, 6f))
-                    drawRoundRect(machinePad, Offset(w * 0.24f, h * 0.66f), Size(w * 0.26f, h * 0.07f), CornerRadius(6f, 6f))
-                    // Body
-                    head(w * 0.35f, h * 0.25f)
-                    limb(Offset(w * 0.34f, h * 0.34f), Offset(w * 0.34f, h * 0.64f), w * 0.11f)
-                    limb(Offset(w * 0.36f, h * 0.64f), Offset(w * 0.52f, h * 0.64f), w * 0.085f)
-                    limb(Offset(w * 0.52f, h * 0.64f), Offset(w * 0.52f, h * 0.88f), w * 0.075f)
-                    // Chest highlight
-                    muscleSpot(w * 0.38f, h * 0.41f, w * 0.055f)
-                    // Animated arm & handle
-                    val handX = lerp(w * 0.44f, w * 0.78f, t)
-                    val handY = if (diagramType == DiagramType.INCLINE_PRESS) lerp(h * 0.44f, h * 0.28f, t) else h * 0.42f
-                    val elbowX = lerp(w * 0.28f, w * 0.56f, t)
-                    val elbowY = lerp(h * 0.48f, h * 0.43f, t)
-                    limb(Offset(w * 0.36f, h * 0.39f), Offset(elbowX, elbowY), w * 0.06f, AccentCyan)
-                    limb(Offset(elbowX, elbowY), Offset(handX, handY), w * 0.055f, AccentCyan)
-                    drawCircle(AccentAmber, radius = w * 0.035f, center = Offset(handX, handY))
+            if (!spec.isBackView) {
+                zoneColor(MuscleZone.UPPER_CHEST)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.14f, h * 0.22f), Size(w * 0.28f, h * 0.055f), CornerRadius(6f, 6f))
                 }
-                DiagramType.PEC_DECK -> {
-                    drawRoundRect(machinePad, Offset(w * 0.44f, h * 0.28f), Size(w * 0.12f, h * 0.40f), CornerRadius(8f, 8f))
-                    head(w * 0.50f, h * 0.19f)
-                    limb(Offset(w * 0.50f, h * 0.28f), Offset(w * 0.50f, h * 0.64f), w * 0.13f)
-                    muscleSpot(w * 0.45f, h * 0.38f, w * 0.045f)
-                    muscleSpot(w * 0.55f, h * 0.38f, w * 0.045f)
-                    val spread = lerp(w * 0.30f, w * 0.06f, t)
-                    val armY = lerp(h * 0.38f, h * 0.48f, t)
-                    limb(Offset(w * 0.44f, h * 0.34f), Offset(w * 0.50f - spread, armY), w * 0.055f, AccentCyan)
-                    limb(Offset(w * 0.56f, h * 0.34f), Offset(w * 0.50f + spread, armY), w * 0.055f, AccentCyan)
-                    drawCircle(AccentAmber, w * 0.032f, Offset(w * 0.50f - spread, armY))
-                    drawCircle(AccentAmber, w * 0.032f, Offset(w * 0.50f + spread, armY))
+                zoneColor(MuscleZone.CHEST)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.14f, h * 0.25f), Size(w * 0.13f, h * 0.08f), CornerRadius(6f, 6f))
+                    drawRoundRect(c, Offset(cx + w * 0.01f, h * 0.25f), Size(w * 0.13f, h * 0.08f), CornerRadius(6f, 6f))
                 }
-                DiagramType.LAT_PULLDOWN -> {
-                    // Overhead pulley frame
-                    drawLine(machineFrame, Offset(w * 0.16f, h * 0.12f), Offset(w * 0.84f, h * 0.12f), 8f, StrokeCap.Round)
-                    drawRoundRect(machinePad, Offset(w * 0.36f, h * 0.72f), Size(w * 0.28f, h * 0.07f), CornerRadius(6f, 6f))
-                    head(w * 0.50f, h * 0.35f)
-                    limb(Offset(w * 0.50f, h * 0.44f), Offset(w * 0.50f, h * 0.72f), w * 0.12f)
-                    muscleSpot(w * 0.43f, h * 0.50f, w * 0.05f)
-                    muscleSpot(w * 0.57f, h * 0.50f, w * 0.05f)
-                    val barY = lerp(h * 0.18f, h * 0.44f, t)
-                    drawLine(AccentAmber, Offset(w * 0.22f, barY), Offset(w * 0.78f, barY), 6f, StrokeCap.Round)
-                    limb(Offset(w * 0.43f, h * 0.44f), Offset(w * 0.26f, barY), w * 0.055f, AccentCyan)
-                    limb(Offset(w * 0.57f, h * 0.44f), Offset(w * 0.74f, barY), w * 0.055f, AccentCyan)
+                (zoneColor(MuscleZone.FRONT_DELT) ?: zoneColor(MuscleZone.SIDE_DELT))?.let { c ->
+                    drawCircle(c, radius = w * 0.055f, center = Offset(cx - w * 0.22f, h * 0.25f))
+                    drawCircle(c, radius = w * 0.055f, center = Offset(cx + w * 0.22f, h * 0.25f))
                 }
-                DiagramType.SEATED_ROW, DiagramType.FACE_PULL -> {
-                    drawRoundRect(machineFrame, Offset(w * 0.12f, h * 0.20f), Size(w * 0.07f, h * 0.70f), CornerRadius(6f, 6f))
-                    drawRoundRect(machinePad, Offset(w * 0.46f, h * 0.66f), Size(w * 0.28f, h * 0.07f), CornerRadius(6f, 6f))
-                    head(w * 0.60f, h * 0.25f)
-                    limb(Offset(w * 0.60f, h * 0.34f), Offset(w * 0.60f, h * 0.65f), w * 0.11f)
-                    limb(Offset(w * 0.60f, h * 0.65f), Offset(w * 0.24f, h * 0.72f), w * 0.08f)
-                    muscleSpot(w * 0.62f, h * 0.42f, w * 0.055f)
-                    val targetY = if (diagramType == DiagramType.FACE_PULL) h * 0.26f else h * 0.46f
-                    val handX = lerp(w * 0.24f, w * 0.56f, t)
-                    drawLine(machinePad, Offset(w * 0.18f, targetY), Offset(handX, targetY), 3f)
-                    limb(Offset(w * 0.58f, h * 0.39f), Offset(handX, targetY), w * 0.058f, AccentCyan)
-                    drawCircle(AccentAmber, w * 0.035f, Offset(handX, targetY))
+                zoneColor(MuscleZone.BICEPS)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.275f, h * 0.29f), Size(w * 0.075f, h * 0.10f), CornerRadius(6f, 6f))
+                    drawRoundRect(c, Offset(cx + w * 0.20f, h * 0.29f), Size(w * 0.075f, h * 0.10f), CornerRadius(6f, 6f))
                 }
-                DiagramType.SHOULDER_PRESS -> {
-                    drawRoundRect(machinePad, Offset(w * 0.42f, h * 0.40f), Size(w * 0.16f, h * 0.34f), CornerRadius(8f, 8f))
-                    head(w * 0.50f, h * 0.33f)
-                    limb(Offset(w * 0.50f, h * 0.42f), Offset(w * 0.50f, h * 0.74f), w * 0.12f)
-                    muscleSpot(w * 0.41f, h * 0.42f, w * 0.048f)
-                    muscleSpot(w * 0.59f, h * 0.42f, w * 0.048f)
-                    val handY = lerp(h * 0.36f, h * 0.14f, t)
-                    val handOffset = lerp(w * 0.22f, w * 0.14f, t)
-                    limb(Offset(w * 0.43f, h * 0.44f), Offset(w * 0.50f - handOffset, handY), w * 0.055f, AccentCyan)
-                    limb(Offset(w * 0.57f, h * 0.44f), Offset(w * 0.50f + handOffset, handY), w * 0.055f, AccentCyan)
-                    drawCircle(AccentAmber, w * 0.034f, Offset(w * 0.50f - handOffset, handY))
-                    drawCircle(AccentAmber, w * 0.034f, Offset(w * 0.50f + handOffset, handY))
+                zoneColor(MuscleZone.ABS)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.08f, h * 0.34f), Size(w * 0.16f, h * 0.14f), CornerRadius(6f, 6f))
                 }
-                DiagramType.LATERAL_RAISE -> {
-                    head(w * 0.50f, h * 0.20f)
-                    limb(Offset(w * 0.50f, h * 0.29f), Offset(w * 0.50f, h * 0.64f), w * 0.12f)
-                    limb(Offset(w * 0.46f, h * 0.64f), Offset(w * 0.44f, h * 0.88f), w * 0.07f)
-                    limb(Offset(w * 0.54f, h * 0.64f), Offset(w * 0.56f, h * 0.88f), w * 0.07f)
-                    muscleSpot(w * 0.40f, h * 0.34f, w * 0.05f)
-                    muscleSpot(w * 0.60f, h * 0.34f, w * 0.05f)
-                    val armX = lerp(w * 0.12f, w * 0.33f, t)
-                    val armY = lerp(h * 0.58f, h * 0.33f, t)
-                    limb(Offset(w * 0.43f, h * 0.34f), Offset(w * 0.50f - armX, armY), w * 0.055f, AccentCyan)
-                    limb(Offset(w * 0.57f, h * 0.34f), Offset(w * 0.50f + armX, armY), w * 0.055f, AccentCyan)
-                    drawCircle(AccentAmber, w * 0.035f, Offset(w * 0.50f - armX, armY))
-                    drawCircle(AccentAmber, w * 0.035f, Offset(w * 0.50f + armX, armY))
+                zoneColor(MuscleZone.QUADS)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.14f, h * 0.54f), Size(w * 0.11f, h * 0.17f), CornerRadius(6f, 6f))
+                    drawRoundRect(c, Offset(cx + w * 0.03f, h * 0.54f), Size(w * 0.11f, h * 0.17f), CornerRadius(6f, 6f))
                 }
-                DiagramType.LEG_PRESS -> {
-                    drawRoundRect(machineFrame, Offset(w * 0.12f, h * 0.42f), Size(w * 0.30f, h * 0.46f), CornerRadius(10f, 10f))
-                    head(w * 0.22f, h * 0.34f)
-                    limb(Offset(w * 0.26f, h * 0.42f), Offset(w * 0.38f, h * 0.66f), w * 0.11f)
-                    val kneeX = lerp(w * 0.46f, w * 0.62f, t)
-                    val kneeY = lerp(h * 0.42f, h * 0.50f, t)
-                    val footX = lerp(w * 0.66f, w * 0.82f, t)
-                    val footY = lerp(h * 0.36f, h * 0.28f, t)
-                    muscleSpot((w * 0.38f + kneeX) / 2f, (h * 0.66f + kneeY) / 2f, w * 0.06f)
-                    limb(Offset(w * 0.38f, h * 0.66f), Offset(kneeX, kneeY), w * 0.085f, AccentCyan)
-                    limb(Offset(kneeX, kneeY), Offset(footX, footY), w * 0.075f, AccentCyan)
-                    drawLine(AccentAmber, Offset(footX + 4f, footY - 14f), Offset(footX + 4f, footY + 14f), 8f, StrokeCap.Round)
+                zoneColor(MuscleZone.CALVES)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.13f, h * 0.73f), Size(w * 0.09f, h * 0.11f), CornerRadius(5f, 5f))
+                    drawRoundRect(c, Offset(cx + w * 0.04f, h * 0.73f), Size(w * 0.09f, h * 0.11f), CornerRadius(5f, 5f))
                 }
-                DiagramType.LEG_EXTENSION, DiagramType.LEG_CURL -> {
-                    drawRoundRect(machinePad, Offset(w * 0.28f, h * 0.58f), Size(w * 0.32f, h * 0.08f), CornerRadius(6f, 6f))
-                    head(w * 0.34f, h * 0.24f)
-                    limb(Offset(w * 0.34f, h * 0.33f), Offset(w * 0.34f, h * 0.58f), w * 0.11f)
-                    limb(Offset(w * 0.34f, h * 0.58f), Offset(w * 0.58f, h * 0.58f), w * 0.085f)
-                    muscleSpot(w * 0.47f, h * 0.58f, w * 0.055f)
-                    val ankleX = if (diagramType == DiagramType.LEG_EXTENSION) lerp(w * 0.58f, w * 0.84f, t) else lerp(w * 0.84f, w * 0.52f, t)
-                    val ankleY = if (diagramType == DiagramType.LEG_EXTENSION) lerp(h * 0.86f, h * 0.58f, t) else lerp(h * 0.58f, h * 0.86f, t)
-                    limb(Offset(w * 0.58f, h * 0.58f), Offset(ankleX, ankleY), w * 0.075f, AccentCyan)
-                    drawCircle(AccentAmber, w * 0.036f, Offset(ankleX, ankleY))
+                zoneColor(MuscleZone.HEART)?.let { c ->
+                    drawCircle(c, radius = w * 0.05f, center = Offset(cx + w * 0.04f, h * 0.29f))
                 }
-                DiagramType.HIP_ABDUCTION -> {
-                    head(w * 0.50f, h * 0.20f)
-                    limb(Offset(w * 0.50f, h * 0.29f), Offset(w * 0.50f, h * 0.55f), w * 0.12f)
-                    muscleSpot(w * 0.44f, h * 0.55f, w * 0.05f)
-                    muscleSpot(w * 0.56f, h * 0.55f, w * 0.05f)
-                    val spread = lerp(w * 0.07f, w * 0.28f, t)
-                    limb(Offset(w * 0.47f, h * 0.55f), Offset(w * 0.50f - spread, h * 0.84f), w * 0.075f, AccentCyan)
-                    limb(Offset(w * 0.53f, h * 0.55f), Offset(w * 0.50f + spread, h * 0.84f), w * 0.075f, AccentCyan)
+            } else {
+                zoneColor(MuscleZone.UPPER_BACK)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.13f, h * 0.22f), Size(w * 0.26f, h * 0.10f), CornerRadius(6f, 6f))
                 }
-                DiagramType.BICEP_CURL, DiagramType.TRICEP_PUSHDOWN -> {
-                    head(w * 0.42f, h * 0.21f)
-                    limb(Offset(w * 0.42f, h * 0.30f), Offset(w * 0.42f, h * 0.64f), w * 0.11f)
-                    limb(Offset(w * 0.42f, h * 0.64f), Offset(w * 0.42f, h * 0.88f), w * 0.08f)
-                    limb(Offset(w * 0.45f, h * 0.35f), Offset(w * 0.50f, h * 0.54f), w * 0.065f)
-                    muscleSpot(w * 0.48f, h * 0.44f, w * 0.048f)
-                    val handY = if (diagramType == DiagramType.BICEP_CURL) lerp(h * 0.76f, h * 0.32f, t) else lerp(h * 0.40f, h * 0.78f, t)
-                    val handX = lerp(w * 0.64f, w * 0.56f, t)
-                    limb(Offset(w * 0.50f, h * 0.54f), Offset(handX, handY), w * 0.055f, AccentCyan)
-                    drawCircle(AccentAmber, w * 0.035f, Offset(handX, handY))
+                zoneColor(MuscleZone.LATS)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.155f, h * 0.29f), Size(w * 0.13f, h * 0.14f), CornerRadius(6f, 6f))
+                    drawRoundRect(c, Offset(cx + w * 0.025f, h * 0.29f), Size(w * 0.13f, h * 0.14f), CornerRadius(6f, 6f))
                 }
-                DiagramType.CRUNCH_MACHINE -> {
-                    drawRoundRect(machinePad, Offset(w * 0.36f, h * 0.62f), Size(w * 0.26f, h * 0.07f), CornerRadius(6f, 6f))
-                    val headX = lerp(w * 0.42f, w * 0.62f, t)
-                    val headY = lerp(h * 0.24f, h * 0.38f, t)
-                    head(headX, headY)
-                    muscleSpot(w * 0.48f, h * 0.52f, w * 0.06f)
-                    limb(Offset(headX, headY + w * 0.07f), Offset(w * 0.44f, h * 0.62f), w * 0.11f, AccentCyan)
-                    limb(Offset(w * 0.44f, h * 0.62f), Offset(w * 0.68f, h * 0.62f), w * 0.08f)
+                zoneColor(MuscleZone.REAR_DELT)?.let { c ->
+                    drawCircle(c, radius = w * 0.055f, center = Offset(cx - w * 0.22f, h * 0.25f))
+                    drawCircle(c, radius = w * 0.055f, center = Offset(cx + w * 0.22f, h * 0.25f))
                 }
-                DiagramType.PLANK -> {
-                    head(w * 0.22f, h * 0.44f)
-                    muscleSpot(w * 0.52f, h * 0.56f, w * 0.065f)
-                    limb(Offset(w * 0.28f, h * 0.48f), Offset(w * 0.78f, h * 0.66f), w * 0.10f, AccentCyan)
-                    limb(Offset(w * 0.28f, h * 0.48f), Offset(w * 0.26f, h * 0.74f), w * 0.06f)
-                    limb(Offset(w * 0.26f, h * 0.74f), Offset(w * 0.38f, h * 0.74f), w * 0.055f)
-                    limb(Offset(w * 0.78f, h * 0.66f), Offset(w * 0.80f, h * 0.76f), w * 0.06f)
+                zoneColor(MuscleZone.TRICEPS)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.275f, h * 0.29f), Size(w * 0.075f, h * 0.10f), CornerRadius(6f, 6f))
+                    drawRoundRect(c, Offset(cx + w * 0.20f, h * 0.29f), Size(w * 0.075f, h * 0.10f), CornerRadius(6f, 6f))
                 }
-                DiagramType.INCLINE_WALK -> {
-                    drawLine(machineFrame, Offset(w * 0.12f, h * 0.82f), Offset(w * 0.88f, h * 0.64f), 9f, StrokeCap.Round)
-                    head(w * 0.48f, h * 0.22f)
-                    limb(Offset(w * 0.48f, h * 0.30f), Offset(w * 0.46f, h * 0.54f), w * 0.10f, AccentGreen)
-                    val stride = lerp(-w * 0.12f, w * 0.12f, t)
-                    limb(Offset(w * 0.46f, h * 0.54f), Offset(w * 0.46f - stride, h * 0.74f), w * 0.07f, AccentCyan)
-                    limb(Offset(w * 0.46f, h * 0.54f), Offset(w * 0.46f + stride, h * 0.72f), w * 0.07f, AccentGreen)
-                    muscleSpot(w * 0.46f, h * 0.62f, w * 0.05f)
+                zoneColor(MuscleZone.GLUTES)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.14f, h * 0.47f), Size(w * 0.13f, h * 0.08f), CornerRadius(7f, 7f))
+                    drawRoundRect(c, Offset(cx + w * 0.01f, h * 0.47f), Size(w * 0.13f, h * 0.08f), CornerRadius(7f, 7f))
                 }
-                DiagramType.BIKE -> {
-                    drawCircle(machineFrame, radius = w * 0.16f, center = Offset(w * 0.52f, h * 0.70f), style = Stroke(width = 7f))
-                    head(w * 0.38f, h * 0.22f)
-                    limb(Offset(w * 0.40f, h * 0.30f), Offset(w * 0.38f, h * 0.58f), w * 0.10f, AccentGreen)
-                    limb(Offset(w * 0.40f, h * 0.34f), Offset(w * 0.66f, h * 0.42f), w * 0.055f)
-                    val pedalY = lerp(h * 0.62f, h * 0.78f, t)
-                    limb(Offset(w * 0.38f, h * 0.58f), Offset(w * 0.52f, pedalY), w * 0.075f, AccentCyan)
-                    muscleSpot(w * 0.44f, h * 0.60f, w * 0.05f)
+                zoneColor(MuscleZone.HAMSTRINGS)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.14f, h * 0.56f), Size(w * 0.11f, h * 0.15f), CornerRadius(6f, 6f))
+                    drawRoundRect(c, Offset(cx + w * 0.03f, h * 0.56f), Size(w * 0.11f, h * 0.15f), CornerRadius(6f, 6f))
+                }
+                zoneColor(MuscleZone.CALVES)?.let { c ->
+                    drawRoundRect(c, Offset(cx - w * 0.13f, h * 0.73f), Size(w * 0.09f, h * 0.11f), CornerRadius(5f, 5f))
+                    drawRoundRect(c, Offset(cx + w * 0.04f, h * 0.73f), Size(w * 0.09f, h * 0.11f), CornerRadius(5f, 5f))
                 }
             }
         }
+
+        Column(modifier = Modifier.align(Alignment.TopStart)) {
+            Text(
+                text = if (spec.isBackView) "후면" else "전면",
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF94A3B8)
+            )
+        }
         Text(
-            text = "LIVE",
-            fontSize = 8.sp,
-            color = AccentCyan,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(3.dp)
+            text = spec.labelKo,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFFCA5A5),
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 }
 
+/** 줄자 측정 위치 안내 (어깨 · 가슴 · 허리 · 엉덩이 · 팔 · 허벅지) */
 @Composable
-fun BodyTapeGuideDiagram(
-    highlightPart: String,
-    modifier: Modifier = Modifier
-) {
+fun BodyTapeGuideDiagram(highlightPart: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .size(110.dp, 160.dp)
+            .size(width = 86.dp, height = 130.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(CardElevated)
             .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
-            .padding(8.dp)
+            .padding(6.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val bodyColor = TextMuted.copy(alpha = 0.65f)
-            drawCircle(bodyColor, radius = w * 0.11f, center = Offset(w * 0.5f, h * 0.12f))
-            drawLine(bodyColor, Offset(w * 0.20f, h * 0.24f), Offset(w * 0.80f, h * 0.24f), 7f, StrokeCap.Round)
-            drawLine(bodyColor, Offset(w * 0.26f, h * 0.24f), Offset(w * 0.34f, h * 0.56f), 6f, StrokeCap.Round)
-            drawLine(bodyColor, Offset(w * 0.74f, h * 0.24f), Offset(w * 0.66f, h * 0.56f), 6f, StrokeCap.Round)
-            drawLine(bodyColor, Offset(w * 0.20f, h * 0.24f), Offset(w * 0.14f, h * 0.54f), 6f, StrokeCap.Round)
-            drawLine(bodyColor, Offset(w * 0.80f, h * 0.24f), Offset(w * 0.86f, h * 0.54f), 6f, StrokeCap.Round)
-            drawLine(bodyColor, Offset(w * 0.34f, h * 0.56f), Offset(w * 0.28f, h * 0.66f), 6f, StrokeCap.Round)
-            drawLine(bodyColor, Offset(w * 0.66f, h * 0.56f), Offset(w * 0.72f, h * 0.66f), 6f, StrokeCap.Round)
-            drawLine(bodyColor, Offset(w * 0.36f, h * 0.66f), Offset(w * 0.36f, h * 0.94f), 7f, StrokeCap.Round)
-            drawLine(bodyColor, Offset(w * 0.64f, h * 0.66f), Offset(w * 0.64f, h * 0.94f), 7f, StrokeCap.Round)
-
-            val tapeColor = AccentAmber
-            when (highlightPart) {
-                "어깨" -> drawLine(tapeColor, Offset(w * 0.14f, h * 0.24f), Offset(w * 0.86f, h * 0.24f), 8f, StrokeCap.Round)
-                "가슴" -> drawLine(tapeColor, Offset(w * 0.25f, h * 0.34f), Offset(w * 0.75f, h * 0.34f), 8f, StrokeCap.Round)
-                "허리" -> drawLine(tapeColor, Offset(w * 0.31f, h * 0.49f), Offset(w * 0.69f, h * 0.49f), 8f, StrokeCap.Round)
-                "엉덩이" -> drawLine(tapeColor, Offset(w * 0.26f, h * 0.62f), Offset(w * 0.74f, h * 0.62f), 8f, StrokeCap.Round)
-                "팔" -> drawLine(tapeColor, Offset(w * 0.10f, h * 0.38f), Offset(w * 0.24f, h * 0.38f), 8f, StrokeCap.Round)
-                "허벅지" -> drawLine(tapeColor, Offset(w * 0.28f, h * 0.75f), Offset(w * 0.44f, h * 0.75f), 8f, StrokeCap.Round)
+            val cx = w / 2f
+            val body = Color(0xFF283244)
+            drawCircle(body, radius = w * 0.11f, center = Offset(cx, h * 0.09f))
+            drawRoundRect(body, Offset(cx - w * 0.24f, h * 0.18f), Size(w * 0.48f, h * 0.36f), CornerRadius(12f, 12f))
+            drawRoundRect(body, Offset(cx - w * 0.38f, h * 0.19f), Size(w * 0.12f, h * 0.30f), CornerRadius(10f, 10f))
+            drawRoundRect(body, Offset(cx + w * 0.26f, h * 0.19f), Size(w * 0.12f, h * 0.30f), CornerRadius(10f, 10f))
+            drawRoundRect(body, Offset(cx - w * 0.21f, h * 0.53f), Size(w * 0.19f, h * 0.44f), CornerRadius(10f, 10f))
+            drawRoundRect(body, Offset(cx + w * 0.02f, h * 0.53f), Size(w * 0.19f, h * 0.44f), CornerRadius(10f, 10f))
+            val tape = Color(0xFFF59E0B)
+            val dim = Color(0xFF64748B)
+            fun band(part: String, y: Float, x1: Float, x2: Float) {
+                val c = if (part == highlightPart) tape else dim
+                drawLine(c, Offset(x1, y), Offset(x2, y), strokeWidth = if (part == highlightPart) 6f else 2.5f)
             }
+            band("어깨", h * 0.20f, cx - w * 0.40f, cx + w * 0.40f)
+            band("가슴", h * 0.29f, cx - w * 0.25f, cx + w * 0.25f)
+            band("허리", h * 0.43f, cx - w * 0.25f, cx + w * 0.25f)
+            band("엉덩이", h * 0.55f, cx - w * 0.25f, cx + w * 0.25f)
+            band("팔", h * 0.30f, cx + w * 0.25f, cx + w * 0.39f)
+            band("허벅지", h * 0.66f, cx + w * 0.01f, cx + w * 0.22f)
         }
     }
 }

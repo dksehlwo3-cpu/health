@@ -17,6 +17,12 @@ import com.sanggi.shealth.model.ProteinLogEntry
 import com.sanggi.shealth.model.ProteinProduct
 import com.sanggi.shealth.model.UserProfile
 import com.sanggi.shealth.model.WorkoutSession
+import com.sanggi.shealth.model.WeightUnit
+import com.sanggi.shealth.model.RestAlertMode
+import com.sanggi.shealth.model.ExerciseSetting
+import com.sanggi.shealth.model.SetLog
+import com.sanggi.shealth.model.ActiveExerciseState
+import com.sanggi.shealth.domain.SplitPlan
 import com.sanggi.shealth.model.defaultProteinProducts
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,9 +45,151 @@ class AppRepository(private val context: Context) {
 
     fun save(data: AppData) {
         try {
-            dataFile.writeText(toJson(data), Charsets.UTF_8)
+            val tmp = File(context.filesDir, "sanggi_s_health_data.json.tmp")
+            tmp.writeText(toJson(data), Charsets.UTF_8)
+            if (!tmp.renameTo(dataFile)) {
+                dataFile.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
+                tmp.delete()
+            }
         } catch (_: Exception) {
         }
+    }
+
+    // ================= 진행 중 운동 (앱이 강제 종료돼도 이어하기) =================
+    private val activeFile: File
+        get() = File(context.filesDir, "active_workout.json")
+
+    data class ActiveWorkoutSnapshot(val plan: SplitPlan, val startMillis: Long, val restEndMillis: Long, val restTotalSec: Int, val restLabel: String, val nextLabel: String)
+
+    fun saveActiveWorkout(snap: ActiveWorkoutSnapshot) {
+        try {
+            val p = snap.plan
+            val exArr = JSONArray()
+            p.exercises.forEach { e ->
+                exArr.put(JSONObject().apply {
+                    put("exerciseId", e.exercise.id)
+                    put("unit", e.unit.name)
+                    put("step", e.step.toDouble())
+                    put("rec", e.recommendedWeight.toDouble())
+                    put("repMin", e.targetRepMin)
+                    put("repMax", e.targetRepMax)
+                    put("rest", e.restSec)
+                    put("prescribedReps", e.prescribedReps)
+                    put("deload", e.isDeloadRecommended)
+                    put("hint", e.weightHint)
+                    put("feedback", e.feedback?.name ?: "")
+                    put("joint", e.feedbackJoint?.name ?: "")
+                    put("swappedFrom", e.swappedFromName ?: "")
+                    put("sets", setsToJson(e.sets))
+                })
+            }
+            val root = JSONObject().apply {
+                put("splitIndex", p.splitIndex)
+                put("splitName", p.splitName)
+                put("subtitle", p.subtitle)
+                put("isDeload", p.isDeloadSession)
+                put("deloadReason", p.deloadReason ?: "")
+                put("rationale", JSONArray(p.rationale))
+                put("estimatedMin", p.estimatedMin)
+                put("durationMin", p.durationMin)
+                put("templateKey", p.templateKey)
+                put("exercises", exArr)
+                put("startMillis", snap.startMillis)
+                put("restEndMillis", snap.restEndMillis)
+                put("restTotalSec", snap.restTotalSec)
+                put("restLabel", snap.restLabel)
+                put("nextLabel", snap.nextLabel)
+            }
+            activeFile.writeText(root.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadActiveWorkout(): ActiveWorkoutSnapshot? {
+        if (!activeFile.exists()) return null
+        return try {
+            val o = JSONObject(activeFile.readText(Charsets.UTF_8))
+            val exArr = o.getJSONArray("exercises")
+            val list = mutableListOf<ActiveExerciseState>()
+            for (i in 0 until exArr.length()) {
+                val e = exArr.getJSONObject(i)
+                val ex = ExerciseCatalog.byId(e.getString("exerciseId")) ?: continue
+                val fb = e.optString("feedback", "")
+                val jt = e.optString("joint", "")
+                val sw = e.optString("swappedFrom", "")
+                list.add(
+                    ActiveExerciseState(
+                        exercise = ex,
+                        unit = runCatching { WeightUnit.valueOf(e.optString("unit", "KG")) }.getOrDefault(WeightUnit.KG),
+                        step = e.optDouble("step", 2.5).toFloat(),
+                        recommendedWeight = e.optDouble("rec", 0.0).toFloat(),
+                        targetRepMin = e.optInt("repMin", 8),
+                        targetRepMax = e.optInt("repMax", 12),
+                        restSec = e.optInt("rest", 90),
+                        prescribedReps = e.optInt("prescribedReps", 0),
+                        isDeloadRecommended = e.optBoolean("deload", false),
+                        weightHint = e.optString("hint", ""),
+                        sets = setsFromJson(e.optJSONArray("sets")),
+                        feedback = if (fb.isBlank()) null else runCatching { ExerciseFeedback.valueOf(fb) }.getOrNull(),
+                        feedbackJoint = if (jt.isBlank()) null else runCatching { PainArea.valueOf(jt) }.getOrNull(),
+                        swappedFromName = sw.ifBlank { null }
+                    )
+                )
+            }
+            val rat = mutableListOf<String>()
+            o.optJSONArray("rationale")?.let { a -> for (i in 0 until a.length()) rat.add(a.getString(i)) }
+            val reason = o.optString("deloadReason", "")
+            val plan = SplitPlan(
+                splitIndex = o.optInt("splitIndex", 0),
+                splitName = o.optString("splitName", ""),
+                subtitle = o.optString("subtitle", ""),
+                exercises = list,
+                isDeloadSession = o.optBoolean("isDeload", false),
+                deloadReason = reason.ifBlank { null },
+                rationale = rat,
+                estimatedMin = o.optInt("estimatedMin", 0),
+                durationMin = o.optInt("durationMin", 45),
+                templateKey = o.optString("templateKey", "")
+            )
+            ActiveWorkoutSnapshot(
+                plan = plan,
+                startMillis = o.optLong("startMillis", System.currentTimeMillis()),
+                restEndMillis = o.optLong("restEndMillis", 0L),
+                restTotalSec = o.optInt("restTotalSec", 0),
+                restLabel = o.optString("restLabel", ""),
+                nextLabel = o.optString("nextLabel", "")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearActiveWorkout() {
+        runCatching { activeFile.delete() }
+    }
+
+    private fun setsToJson(sets: List<SetLog>): JSONArray {
+        val arr = JSONArray()
+        sets.forEach { st ->
+            arr.put(JSONObject().apply {
+                put("n", st.setNumber)
+                put("w", st.weight.toDouble())
+                put("r", st.reps)
+                put("c", st.completed)
+                put("wu", st.isWarmup)
+            })
+        }
+        return arr
+    }
+
+    private fun setsFromJson(arr: JSONArray?): List<SetLog> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<SetLog>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(SetLog(o.optInt("n", i + 1), o.optDouble("w", 0.0).toFloat(), o.optInt("r", 10), o.optBoolean("c", false), o.optBoolean("wu", false)))
+        }
+        return out
     }
 
     fun exportJsonString(data: AppData): String = toJson(data)
@@ -105,6 +253,15 @@ class AppRepository(private val context: Context) {
             put("chestFocus", p.chestFocus.name)
             put("backFocus", p.backFocus.name)
             put("legFocus", p.legFocus.name)
+            put("defaultUnit", p.defaultUnit.name)
+            put("autoRest", p.autoRest)
+            put("defaultRestSec", p.defaultRestSec)
+            put("restAlertMode", p.restAlertMode.name)
+            put("restAlertVolume", p.restAlertVolume.toDouble())
+            put("restPreBeep", p.restPreBeep)
+            put("warmupSets", p.warmupSets)
+            put("autoLearnRest", p.autoLearnRest)
+            put("keepScreenOn", p.keepScreenOn)
         }
         root.put("profile", pObj)
         root.put("ownedEquipmentIds", JSONArray(data.ownedEquipmentIds.toList()))
@@ -113,16 +270,32 @@ class AppRepository(private val context: Context) {
         data.machinePhotoPaths.forEach { (k, v) -> photoObj.put(k, v) }
         root.put("machinePhotoPaths", photoObj)
 
+        val settingsObj = JSONObject()
+        data.exerciseSettings.forEach { (k, v) ->
+            settingsObj.put(k, JSONObject().apply {
+                put("unit", v.unit?.name ?: "")
+                put("step", (v.step ?: 0f).toDouble())
+                put("restSec", v.restSec ?: 0)
+                put("restManual", v.restManual)
+            })
+        }
+        root.put("exerciseSettings", settingsObj)
+
         val progArr = JSONArray()
         data.exerciseProgress.values.forEach { pr ->
             progArr.put(JSONObject().apply {
                 put("exerciseId", pr.exerciseId)
-                put("lastWeightKg", pr.lastWeightKg.toDouble())
+                put("lastWeight", pr.lastWeight.toDouble())
+                put("unit", pr.unit.name)
                 put("lastReps", pr.lastReps)
                 put("lastDateMillis", pr.lastDateMillis)
                 put("suggestIncrease", pr.suggestIncrease)
                 put("suggestDecrease", pr.suggestDecrease)
                 put("lastFeedback", pr.lastFeedback.name)
+                put("nextWeight", pr.nextWeight.toDouble())
+                put("nextReps", pr.nextReps)
+                put("failStreak", pr.failStreak)
+                put("trend", pr.trend)
             })
         }
         root.put("exerciseProgress", progArr)
@@ -136,8 +309,10 @@ class AppRepository(private val context: Context) {
                     put("exerciseNameKo", ex.exerciseNameKo)
                     put("setsCount", ex.setsCount)
                     put("totalVolumeKg", ex.totalVolumeKg.toDouble())
-                    put("maxWeightKg", ex.maxWeightKg.toDouble())
+                    put("maxWeight", ex.maxWeight.toDouble())
+                    put("unit", ex.unit.name)
                     put("feedback", ex.feedback?.name ?: "")
+                    put("sets", setsToJson(ex.setsDetail))
                 })
             }
             sessArr.put(JSONObject().apply {
@@ -146,6 +321,9 @@ class AppRepository(private val context: Context) {
                 put("splitIndex", s.splitIndex)
                 put("splitName", s.splitName)
                 put("durationMin", s.durationMin)
+                put("startMillis", s.startMillis)
+                put("durationSec", s.durationSec)
+                put("templateKey", s.templateKey)
                 put("totalVolumeKg", s.totalVolumeKg.toDouble())
                 put("isMinimalMode", s.isMinimalMode)
                 put("exercises", exArr)
@@ -246,8 +424,35 @@ class AppRepository(private val context: Context) {
             shoulderFocus = runCatching { BodyFocus.valueOf(pObj.optString("shoulderFocus", "NORMAL")) }.getOrDefault(BodyFocus.NORMAL),
             chestFocus = runCatching { BodyFocus.valueOf(pObj.optString("chestFocus", "NORMAL")) }.getOrDefault(BodyFocus.NORMAL),
             backFocus = runCatching { BodyFocus.valueOf(pObj.optString("backFocus", "NORMAL")) }.getOrDefault(BodyFocus.NORMAL),
-            legFocus = runCatching { BodyFocus.valueOf(pObj.optString("legFocus", "NORMAL")) }.getOrDefault(BodyFocus.NORMAL)
+            legFocus = runCatching { BodyFocus.valueOf(pObj.optString("legFocus", "NORMAL")) }.getOrDefault(BodyFocus.NORMAL),
+            defaultUnit = runCatching { WeightUnit.valueOf(pObj.optString("defaultUnit", "KG")) }.getOrDefault(WeightUnit.KG),
+            autoRest = pObj.optBoolean("autoRest", true),
+            defaultRestSec = pObj.optInt("defaultRestSec", 90),
+            restAlertMode = runCatching { RestAlertMode.valueOf(pObj.optString("restAlertMode", "SOUND_VOICE")) }.getOrDefault(RestAlertMode.SOUND_VOICE),
+            restAlertVolume = pObj.optDouble("restAlertVolume", 0.9).toFloat(),
+            restPreBeep = pObj.optBoolean("restPreBeep", true),
+            warmupSets = pObj.optBoolean("warmupSets", true),
+            autoLearnRest = pObj.optBoolean("autoLearnRest", true),
+            keepScreenOn = pObj.optBoolean("keepScreenOn", true)
         )
+
+        val settings = mutableMapOf<String, ExerciseSetting>()
+        root.optJSONObject("exerciseSettings")?.let { obj ->
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val so = obj.optJSONObject(k) ?: continue
+                val u = so.optString("unit", "")
+                val st = so.optDouble("step", 0.0).toFloat()
+                val rs = so.optInt("restSec", 0)
+                settings[k] = ExerciseSetting(
+                    unit = if (u.isBlank()) null else runCatching { WeightUnit.valueOf(u) }.getOrNull(),
+                    step = if (st > 0f) st else null,
+                    restSec = if (rs > 0) rs else null,
+                    restManual = so.optBoolean("restManual", false)
+                )
+            }
+        }
 
         val owned = mutableSetOf<String>()
         root.optJSONArray("ownedEquipmentIds")?.let { arr ->
@@ -269,12 +474,17 @@ class AppRepository(private val context: Context) {
                 val o = arr.getJSONObject(i)
                 val pr = ExerciseProgress(
                     exerciseId = o.getString("exerciseId"),
-                    lastWeightKg = o.optDouble("lastWeightKg", 0.0).toFloat(),
+                    lastWeight = o.optDouble("lastWeight", o.optDouble("lastWeightKg", 0.0)).toFloat(),
+                    unit = runCatching { WeightUnit.valueOf(o.optString("unit", "KG")) }.getOrDefault(WeightUnit.KG),
                     lastReps = o.optInt("lastReps", 10),
                     lastDateMillis = o.optLong("lastDateMillis", 0L),
                     suggestIncrease = o.optBoolean("suggestIncrease", false),
                     suggestDecrease = o.optBoolean("suggestDecrease", false),
-                    lastFeedback = runCatching { ExerciseFeedback.valueOf(o.optString("lastFeedback", "GOOD")) }.getOrDefault(ExerciseFeedback.GOOD)
+                    lastFeedback = runCatching { ExerciseFeedback.valueOf(o.optString("lastFeedback", "GOOD")) }.getOrDefault(ExerciseFeedback.GOOD),
+                    nextWeight = o.optDouble("nextWeight", 0.0).toFloat(),
+                    nextReps = o.optInt("nextReps", 0),
+                    failStreak = o.optInt("failStreak", 0),
+                    trend = o.optString("trend", "")
                 )
                 progMap[pr.exerciseId] = pr
             }
@@ -295,22 +505,30 @@ class AppRepository(private val context: Context) {
                                 exerciseNameKo = eo.getString("exerciseNameKo"),
                                 setsCount = eo.optInt("setsCount", 3),
                                 totalVolumeKg = eo.optDouble("totalVolumeKg", 0.0).toFloat(),
-                                maxWeightKg = eo.optDouble("maxWeightKg", 0.0).toFloat(),
-                                feedback = if (fbStr.isBlank()) null else runCatching { ExerciseFeedback.valueOf(fbStr) }.getOrNull()
+                                maxWeight = eo.optDouble("maxWeight", eo.optDouble("maxWeightKg", 0.0)).toFloat(),
+                                unit = runCatching { WeightUnit.valueOf(eo.optString("unit", "KG")) }.getOrDefault(WeightUnit.KG),
+                                feedback = if (fbStr.isBlank()) null else runCatching { ExerciseFeedback.valueOf(fbStr) }.getOrNull(),
+                                setsDetail = setsFromJson(eo.optJSONArray("sets"))
                             )
                         )
                     }
                 }
+                val dMillis = o.optLong("dateMillis", 0L)
+                val dMin = o.optInt("durationMin", 45)
+                val dSec = o.optInt("durationSec", dMin * 60)
                 sessions.add(
                     WorkoutSession(
                         id = o.getString("id"),
-                        dateMillis = o.optLong("dateMillis", 0L),
+                        dateMillis = dMillis,
                         splitIndex = o.optInt("splitIndex", 0),
                         splitName = o.optString("splitName", ""),
-                        durationMin = o.optInt("durationMin", 45),
+                        durationMin = dMin,
                         totalVolumeKg = o.optDouble("totalVolumeKg", 0.0).toFloat(),
                         isMinimalMode = o.optBoolean("isMinimalMode", false),
-                        exercises = exList
+                        exercises = exList,
+                        startMillis = o.optLong("startMillis", dMillis - dSec * 1000L),
+                        durationSec = dSec,
+                        templateKey = o.optString("templateKey", "")
                     )
                 )
             }
@@ -391,6 +609,7 @@ class AppRepository(private val context: Context) {
         return AppData(
             profile = profile,
             ownedEquipmentIds = owned,
+            exerciseSettings = settings,
             machinePhotoPaths = photoMap,
             exerciseProgress = progMap,
             workoutSessions = sessions,
