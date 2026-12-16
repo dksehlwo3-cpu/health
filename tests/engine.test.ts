@@ -6,10 +6,11 @@ import { programFor, TEMPLATES } from '../src/domain/program';
 import type { AppData } from '../src/domain/types';
 
 const base = (): AppData => ({
-  version: 1, onboarded: true, progress: {}, settings: {}, excluded: [], sessions: [], body: [], measures: [], active: null,
+  version: 1, onboarded: true, progress: {}, settings: {}, excluded: [], sessions: [], body: [], measures: [], active: null, cheats: [], cheatBase: 0,
   profile: { name: '', gender: 'male', age: 40, height: 175, weight: 80, goal: 'muscle', days: 3, pains: [], defaultUnit: 'kg',
     alertMode: 'voice', alertVolume: .9, preBeep: true, learnRest: true, keepAwake: true, warmup: true,
-    reminder: { on: false, hour: 19, minute: 0 }, heartCare: false, focus: [], fatMode: false }
+    reminder: { on: false, hour: 19, minute: 0 }, heartCare: false, focus: [], fatMode: false,
+    restFixed: 0, alertRoute: 'media', voice: { name: '', rate: .85, pitch: 1.05 }, activity: 'desk', cheat: { on: true, every: 5, calendarId: '', calendarName: '' } }
 });
 
 describe('카탈로그 · 프로그램', () => {

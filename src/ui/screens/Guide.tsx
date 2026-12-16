@@ -1,6 +1,7 @@
 import { BY_ID, CATEGORY_NAMES, EQUIP_NAMES, MUSCLE_NAMES } from '../../domain/catalog';
 import { MuscleSticker } from '../components/MuscleSticker';
 import { Sheet } from '../components/Sheet';
+import { openUrl } from '../../native/device';
 
 
 export function GuideSheet({ exId, onClose }: { exId: string; onClose: () => void }) {
@@ -35,7 +36,8 @@ export function GuideSheet({ exId, onClose }: { exId: string; onClose: () => voi
         {ex.mistakes.map((t, i) => <div className="g-warn" key={i}>✕ {t}</div>)}
         {ex.warn && <div className="g-warn">⚠️ {ex.warn}</div>}
       </div>
-      <a href={yt} target="_blank" rel="noreferrer" className="btn sec mt18" style={{ textDecoration: 'none' }}>▶ 유튜브에서 자세 영상 보기</a>
+      <button className="btn sec mt18" onClick={() => openUrl(yt)}>▶ 유튜브에서 자세 영상 보기</button>
+      <div className="cap mt4" style={{ textAlign: 'center' }}>앱 안에서 열려요 · 왼쪽 위 ✕ 누르면 바로 돌아와요</div>
       <button className="btn ghost mt8" onClick={onClose}>닫기</button>
     </Sheet>
   );

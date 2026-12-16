@@ -179,3 +179,34 @@ input { font: inherit; color: inherit; }
 .stat { flex: 1; background: var(--s1); border-radius: 16px; padding: 14px; }
 .stat .v { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; }
 .stat .k { font-size: 12.5px; color: var(--tx3); margin-top: 2px; }
+
+/* ───── 3.1 ───── */
+.stat.flat { background: transparent; padding: 0; min-width: 0; }
+.stat.flat .v { font-size: 20px; }
+.stat .v small { font-size: 13px; font-weight: 700; color: var(--tx2); margin-left: 2px; }
+.done-card { box-shadow: inset 0 0 0 1.5px rgba(212, 255, 58, .35); }
+.kcal-bar { display: flex; height: 10px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.kcal-bar i { display: block; min-width: 4px; }
+.cheat { background: linear-gradient(135deg, rgba(255, 159, 67, .18), rgba(212, 255, 58, .12)); border-radius: 18px; padding: 16px; text-align: center; }
+.cheat-dots { display: flex; gap: 6px; }
+.cheat-dots i { flex: 1; height: 8px; border-radius: 4px; background: var(--s2); }
+.cheat-dots i.on { background: var(--acc); }
+.tape-how { background: var(--s2); border-radius: 14px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5; }
+.tape-how .lbl { display: block; margin-bottom: 1px; color: var(--tx3); font-weight: 700; font-size: 12.5px; }
+.size-res { background: var(--acc-soft); border-radius: 16px; padding: 14px 16px; }
+.size-res .big { font-size: 34px; font-weight: 850; color: var(--acc); letter-spacing: -0.03em; margin-top: 2px; }
+.size-tbl { border-collapse: collapse; font-size: 13.5px; min-width: 100%; }
+.size-tbl th, .size-tbl td { padding: 8px 6px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.size-tbl th { color: var(--tx3); font-weight: 700; font-size: 12.5px; }
+.size-tbl td { font-weight: 700; font-variant-numeric: tabular-nums; }
+.size-tbl .on { color: var(--acc); background: rgba(212, 255, 58, .08); }
+
+/* 작은 화면 (PIP) */
+.pip { position: fixed; inset: 0; background: #0d0f12; color: var(--tx); display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 8px 10px; gap: 2px; overflow: hidden; }
+.pip.urgent { background: #2a1f05; }
+.pip-k { font-size: 12px; color: var(--tx3); font-weight: 700; max-width: 100%; }
+.pip-t { font-size: 15px; font-weight: 800; max-width: 100%; }
+.pip-big { font-size: 40px; font-weight: 850; letter-spacing: -0.04em; color: var(--acc); line-height: 1.05; }
+.pip-line { font-size: 15px; font-weight: 750; }
+.pip-bar { width: 90%; height: 5px; border-radius: 3px; background: var(--s2); overflow: hidden; margin: 2px 0 4px; }
+.pip-bar i { display: block; height: 100%; background: var(--acc); }

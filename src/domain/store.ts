@@ -1,20 +1,25 @@
 import { useSyncExternalStore } from 'react';
 import { BY_ID } from './catalog';
 import {
-  buildPlan, convert, defaultStep, e1rm, isWeighted, makeActive, nextDayIndex, nextProgress, recommendMinutes, roundTo, volumeKg
+  buildPlan, convert, defaultStep, e1rm, fmtNum, isWeighted, makeActive, nextDayIndex, nextProgress, recommendMinutes, roundTo, snap, volumeKg
 } from './engine';
-import type { ActiveExercise, ActiveWorkout, AppData, BodyEntry, Feedback, Measure, Profile, Session, Unit } from './types';
+import type { ActiveExercise, ActiveWorkout, AppData, BodyEntry, CheatDay, Feedback, Measure, Profile, Session, Unit } from './types';
 import { RestTimer } from '../native/restTimer';
+import { Calendar } from '../native/device';
+import { cheatProgress, fmtMD, randomCheatDate, randomMenu, workoutDays } from './cheat';
 import { Storage } from '../native/storage';
 
 export const defaultProfile = (): Profile => ({
   name: '', gender: 'male', age: 35, height: 175, weight: 75, goal: 'muscle', days: 3, pains: [],
   defaultUnit: 'kg', alertMode: 'voice', alertVolume: 0.9, preBeep: true, learnRest: true, keepAwake: true, warmup: true,
-  reminder: { on: false, hour: 19, minute: 0 }, heartCare: false, focus: [], fatMode: false
+  reminder: { on: false, hour: 19, minute: 0 }, heartCare: false, focus: [], fatMode: false,
+  restFixed: 0, alertRoute: 'media', voice: { name: '', rate: 0.85, pitch: 1.05 }, activity: 'desk',
+  cheat: { on: true, every: 5, calendarId: '', calendarName: '' }
 });
 
 export const emptyData = (): AppData => ({
-  version: 1, onboarded: false, profile: defaultProfile(), progress: {}, settings: {}, excluded: [], sessions: [], body: [], measures: [], active: null
+  version: 1, onboarded: false, profile: defaultProfile(), progress: {}, settings: {}, excluded: [], sessions: [], body: [], measures: [], active: null,
+  cheats: [], cheatBase: 0
 });
 
 let state: AppData = emptyData();
@@ -36,7 +41,10 @@ export async function loadStore() {
   if (raw) {
     try {
       const d = JSON.parse(raw) as AppData;
-      state = { ...emptyData(), ...d, profile: { ...defaultProfile(), ...d.profile } };
+      const dp = defaultProfile();
+      state = { ...emptyData(), ...d, profile: { ...dp, ...d.profile, voice: { ...dp.voice, ...d.profile?.voice }, cheat: { ...dp.cheat, ...d.profile?.cheat } } };
+      // 3.0에서 올라온 경우: 이전 운동으로 치팅데이가 몰려 쌓이지 않게 지금부터 셈
+      if (!Array.isArray(d.cheats)) state = { ...state, cheats: [], cheatBase: workoutDays(state) };
     } catch { /* 손상 시 새로 시작 */ }
   }
   loaded = true;
@@ -68,10 +76,34 @@ function syncTimer() {
   const a = state.active;
   if (!a) { RestTimer.stopWorkout(); return; }
   const p = state.profile;
+  const pip = pipInfo(a);
   RestTimer.sync({
     workoutStart: a.startedAt, title: a.plan.short, restEndAt: a.restEndAt, restTotal: a.restTotal, label: a.restLabel,
-    next: nextLabel(a), mode: p.alertMode, volume: p.alertVolume, preBeep: p.preBeep, keepAwake: p.keepAwake
+    next: nextLabel(a), mode: p.alertMode, volume: p.alertVolume, preBeep: p.preBeep, keepAwake: p.keepAwake,
+    route: p.alertRoute, voice: p.voice.name, rate: p.voice.rate, pitch: p.voice.pitch, pipTitle: pip.title, pipLine: pip.line
   });
+}
+
+/** 작은 화면(PIP)·알림에 보여줄 현재 세트 */
+export function pipInfo(a: ActiveWorkout): { title: string; line: string; set: string; done: boolean } {
+  const e = a.plan.exercises[a.current];
+  if (!e) return { title: a.plan.short, line: '', set: '', done: true };
+  const ex = BY_ID[e.exId];
+  const k = e.sets.findIndex(s => !s.done);
+  const work = e.sets.filter(s => !s.warmup).length;
+  if (k < 0) return { title: ex.name, line: '모든 세트 완료', set: `${work}/${work}`, done: true };
+  const s = e.sets[k];
+  const no = e.sets.slice(0, k + 1).filter(x => !x.warmup).length;
+  const u = ex.timeUnit === 'sec' ? '초' : ex.timeUnit === 'min' ? '분' : '회';
+  const w = isWeighted(ex) ? `${fmtNum(s.weight)}${e.unit === 'stack' ? '칸' : e.unit} × ` : '';
+  return { title: ex.name, line: `${w}${s.reps}${u}`, set: s.warmup ? '워밍업' : `${no}/${work}세트`, done: false };
+}
+/** 작은 화면의 ✓ 버튼: 지금 운동의 다음 세트 완료 */
+export function completeNextSet() {
+  const a = state.active; if (!a) return;
+  const e = a.plan.exercises[a.current]; if (!e) return;
+  const k = e.sets.findIndex(s => !s.done);
+  if (k >= 0) toggleSet(a.current, k);
 }
 
 function setActive(a: ActiveWorkout | null, timer = false) {
@@ -150,7 +182,7 @@ export function setWeight(ei: number, si: number, w: number) {
 }
 export function stepWeight(ei: number, si: number, dir: number) {
   const e = state.active?.plan.exercises[ei]; const s = e?.sets[si]; if (!e || !s) return;
-  setWeight(ei, si, roundTo(s.weight + dir * (e.step || 1), 0.001));
+  setWeight(ei, si, Math.max(0, snap(s.weight + dir * (e.step || 1), e.step || 1, e.base ?? 0)));
 }
 export function setReps(ei: number, si: number, r: number) {
   mutateEx(ei, e => ({ ...e, sets: e.sets.map((s, i) => (i === si ? { ...s, reps: Math.max(1, Math.min(999, Math.round(r))) } : s)) }));
@@ -171,21 +203,37 @@ function saveSetting(id: string, patch: Partial<AppData['settings'][string]>) {
 export function changeUnit(ei: number, u: Unit) {
   const e = state.active?.plan.exercises[ei]; if (!e || e.unit === u) return;
   const ex = BY_ID[e.exId]; const step = defaultStep(ex, u);
-  saveSetting(e.exId, { unit: u, step: undefined });
+  saveSetting(e.exId, { unit: u, step: undefined, base: undefined });
   const conv = (w: number) => { const c = convert(w, e.unit, u); return c === null ? w : roundTo(c, step); };
-  mutateEx(ei, x => ({ ...x, unit: u, step, target: conv(x.target), sets: x.sets.map(s => ({ ...s, weight: conv(s.weight) })) }));
+  mutateEx(ei, x => ({ ...x, unit: u, step, base: 0, target: conv(x.target), sets: x.sets.map(s => ({ ...s, weight: conv(s.weight) })) }));
 }
-export function changeStep(ei: number, step: number) {
+/** 눈금 간격(+기준점). 기준점이 있으면 지금 적힌 무게도 기구 눈금으로 맞춤 */
+export function changeStep(ei: number, step: number, base = 0) {
   const e = state.active?.plan.exercises[ei]; if (!e || step <= 0) return;
-  saveSetting(e.exId, { unit: e.unit, step });
-  mutateEx(ei, x => ({ ...x, step }));
+  saveSetting(e.exId, { unit: e.unit, step, base });
+  const fit = (w: number) => (w > 0 ? Math.max(snap(base > 0 ? base : step, step, base), snap(w, step, base)) : w);
+  mutateEx(ei, x => ({ ...x, step, base, target: fit(x.target), sets: x.sets.map(s => (s.done ? s : { ...s, weight: fit(s.weight) })) }));
 }
-export function changeRest(ei: number, sec: number) {
+/** all = 모든 운동 같은 휴식으로 고정 */
+export function changeRest(ei: number, sec: number, all = false) {
   const e = state.active?.plan.exercises[ei]; if (!e) return;
   const v = Math.max(15, Math.min(600, Math.round(sec)));
+  if (all) { setRestFixed(v); return; }
   saveSetting(e.exId, { rest: v, restManual: true });
   mutateEx(ei, x => ({ ...x, rest: v }));
 }
+/** 전체 휴식 고정 (0 = 끄기 → 운동별 자동) */
+export function setRestFixed(v: number) {
+  const settings = Object.fromEntries(Object.entries(state.settings).map(([k, x]) => [k, { ...x, restManual: v > 0 ? false : x.restManual }]));
+  state = { ...state, settings, profile: { ...state.profile, restFixed: v } };
+  const a = state.active;
+  if (a) {
+    const list = a.plan.exercises.map(x => (BY_ID[x.exId].kind === 'cardio' ? x : { ...x, rest: v > 0 ? v : restDefault(x) }));
+    state = { ...state, active: { ...a, plan: { ...a.plan, exercises: list } } };
+  }
+  set(state);
+}
+function restDefault(x: ActiveExercise) { return makeActive(BY_ID[x.exId], state, { minutes: 50, deload: false }).rest; }
 export function swapExercise(ei: number, newId: string) {
   const a = state.active; const e = a?.plan.exercises[ei]; if (!a || !e) return;
   const n = makeActive(BY_ID[newId], state, { minutes: a.plan.minutes, deload: a.plan.deload, swappedFrom: exName(e) });
@@ -223,7 +271,7 @@ export function skipRest() { const a = state.active; if (a) setActive({ ...a, re
 export function restFromNative(endAt: number) { const a = state.active; if (a && a.restEndAt !== endAt) setActive({ ...a, restEndAt: endAt }); }
 
 // ───────── 완료 ─────────
-export interface FinishSummary { session: Session; prs: string[]; learned: string[]; ups: string[] }
+export interface FinishSummary { session: Session; prs: string[]; learned: string[]; ups: string[]; cheat?: CheatDay; cheatLeft: number }
 
 export function finishWorkout(): FinishSummary | null {
   const a = state.active; if (!a) return null;
@@ -251,7 +299,7 @@ export function finishWorkout(): FinishSummary | null {
   // 휴식 자동 학습: 세트 완료 간격 - 수행시간
   const learned: string[] = [];
   const settings = { ...state.settings };
-  if (state.profile.learnRest) {
+  if (state.profile.learnRest && !state.profile.restFixed) {
     for (const e of a.plan.exercises) {
       const ex = BY_ID[e.exId];
       if (ex.kind === 'cardio' || settings[e.exId]?.restManual) continue;
@@ -268,7 +316,44 @@ export function finishWorkout(): FinishSummary | null {
   }
   set({ ...state, sessions: [...state.sessions, session], progress, settings, active: null });
   RestTimer.stopWorkout();
-  return { session, prs, learned, ups };
+  // 치팅데이 보상
+  let cheat: CheatDay | undefined;
+  const cp = cheatProgress(state);
+  if (state.profile.cheat.on && cp.have >= cp.need) {
+    cheat = { id: Math.random().toString(36).slice(2, 10), date: randomCheatDate(state, now), menu: randomMenu(), earnedAt: now };
+    set({ ...state, cheats: [...state.cheats, cheat] });
+    void addCheatToCalendar(cheat.id);
+  }
+  const after = cheatProgress(state);
+  return { session, prs, learned, ups, cheat, cheatLeft: Math.max(0, after.need - after.have) };
+}
+
+// ───────── 치팅데이 ─────────
+function cheatText(c: CheatDay) { return { title: `🍗 치팅데이 · ${c.menu}`, desc: `상기s 헬스: 운동 ${state.profile.cheat.every}회 출석 보상! 오늘은 ${c.menu} 맛있게 먹어요.` }; }
+export async function addCheatToCalendar(id: string): Promise<boolean> {
+  const c = state.cheats.find(x => x.id === id); const cal = state.profile.cheat.calendarId;
+  if (!c || !cal) return false;
+  const t = cheatText(c);
+  const eventId = await Calendar.insert(cal, c.date, t.title, t.desc);
+  if (!eventId) return false;
+  set({ ...state, cheats: state.cheats.map(x => (x.id === id ? { ...x, eventId } : x)) });
+  return true;
+}
+/** 메뉴 다시 뽑기 (한 번만) */
+export async function rerollCheat(id: string) {
+  const c = state.cheats.find(x => x.id === id); if (!c || c.rerolled) return;
+  if (c.eventId) await Calendar.remove(c.eventId);
+  set({ ...state, cheats: state.cheats.map(x => (x.id === id ? { ...x, menu: randomMenu(c.menu), rerolled: true, eventId: undefined } : x)) });
+  await addCheatToCalendar(id);
+  const n = state.cheats.find(x => x.id === id)!;
+  toast(`새 메뉴: ${n.menu} · ${fmtMD(n.date)}`);
+}
+export function setCheat(patch: Partial<Profile['cheat']>) {
+  const was = state.profile.cheat.on;
+  const cheat = { ...state.profile.cheat, ...patch };
+  // 다시 켜면 지금부터 셈
+  const base = !was && cheat.on ? workoutDays(state) - state.cheats.length * cheat.every : state.cheatBase;
+  set({ ...state, cheatBase: base, profile: { ...state.profile, cheat } });
 }
 
 export function cancelWorkout() { set({ ...state, active: null }); RestTimer.stopWorkout(); }
@@ -291,6 +376,11 @@ export function deleteBody(date: string) { set({ ...state, body: state.body.filt
 
 export function exportData() { return JSON.stringify(state); }
 export function importData(json: string): boolean {
-  try { const d = JSON.parse(json) as AppData; if (!d.profile || !Array.isArray(d.sessions)) return false; set({ ...emptyData(), ...d, active: null }); return true; } catch { return false; }
+  try {
+    const d = JSON.parse(json) as AppData; if (!d.profile || !Array.isArray(d.sessions)) return false;
+    const dp = defaultProfile();
+    set({ ...emptyData(), ...d, profile: { ...dp, ...d.profile, voice: { ...dp.voice, ...d.profile.voice }, cheat: { ...dp.cheat, ...d.profile.cheat } }, active: null, cheats: d.cheats ?? [], cheatBase: d.cheatBase ?? 0 });
+    return true;
+  } catch { return false; }
 }
 export function resetAll() { RestTimer.stopWorkout(); set(emptyData()); }

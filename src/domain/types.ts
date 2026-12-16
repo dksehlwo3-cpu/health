@@ -3,6 +3,8 @@ export type Goal = 'muscle' | 'fatloss' | 'strength';
 export type Pain = 'shoulder' | 'knee' | 'back' | 'wrist';
 export type Unit = 'kg' | 'lb' | 'stack';
 export type AlertMode = 'voice' | 'sound' | 'vibrate';
+export type AlertRoute = 'media' | 'alarm';
+export type Activity = 'desk' | 'light' | 'active';
 export type Category = 'chest' | 'back' | 'shoulder' | 'legs' | 'arms' | 'core' | 'cardio';
 export type Equipment = 'machine' | 'cable' | 'dumbbell' | 'bodyweight' | 'cardio';
 export type Kind = 'compound' | 'isolation' | 'core' | 'cardio';
@@ -49,6 +51,8 @@ export interface ActiveExercise {
   exId: string;
   unit: Unit;
   step: number;
+  /** 기구 눈금 기준점 (예: 16.5lb 간격 기구 → 0, 49.5, 66 …). 없으면 0 */
+  base?: number;
   target: number; // 처방 무게
   targetReps: number;
   repMin: number;
@@ -96,6 +100,7 @@ export interface Progress {
 export interface ExerciseSetting {
   unit?: Unit;
   step?: number;
+  base?: number;
   rest?: number;
   restManual?: boolean;
 }
@@ -126,6 +131,7 @@ export interface BodyEntry {
 
 export interface Measure {
   date: string;
+  neck?: number;
   waist?: number;
   hip?: number;
   chest?: number;
@@ -155,6 +161,20 @@ export interface Profile {
   heartCare: boolean; // 심장/혈압 주의: 휴식 길게, 숨 참지 않기 안내
   focus: Focus[]; // 집중해서 키울 부위
   fatMode: boolean; // 체지방 관리 모드
+  restFixed: number; // 0 = 운동별 자동, >0 = 모든 운동 같은 휴식(초)
+  alertRoute: AlertRoute; // media = 이어폰(미디어 음량), alarm = 알람 음량(스피커+이어폰)
+  voice: { name: string; rate: number; pitch: number };
+  activity: Activity; // 운동 외 평소 활동량
+  cheat: { on: boolean; every: number; calendarId: string; calendarName: string };
+}
+
+export interface CheatDay {
+  id: string;
+  date: string; // yyyy-mm-dd
+  menu: string;
+  earnedAt: number;
+  rerolled?: boolean;
+  eventId?: string;
 }
 
 export interface AppData {
@@ -168,4 +188,7 @@ export interface AppData {
   body: BodyEntry[];
   measures: Measure[];
   active: ActiveWorkout | null;
+  cheats: CheatDay[];
+  /** 치팅데이 기능을 켠 시점까지의 운동일 수 (그 전 기록으로 몰아서 보상이 쌓이지 않게) */
+  cheatBase: number;
 }

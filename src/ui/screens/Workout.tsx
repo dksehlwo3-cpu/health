@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { BY_ID, CATEGORY_NAMES, EXERCISES, MUSCLE_NAMES } from '../../domain/catalog';
-import { fmtClock, fmtDur, fmtNum, fmtW, isWeighted, lastSetsFor, unitLabel } from '../../domain/engine';
+import { fmtClock, fmtDur, fmtNum, fmtW, isWeighted, lastSetsFor, snap, unitLabel } from '../../domain/engine';
 import {
-  addExercise, addSet, adjustRest, cancelWorkout, changeRest, changeStep, changeUnit, finishWorkout, moveExercise, removeExercise,
-  removeSet, setCurrent, setFeedback, setReps, setWeight, skipRest, stepWeight, swapExercise, toggleSet, useStore, type FinishSummary
+  addExercise, addSet, adjustRest, cancelWorkout, changeRest, changeStep, changeUnit, finishWorkout, moveExercise, pipInfo, removeExercise,
+  removeSet, rerollCheat, setCurrent, setFeedback, setReps, setWeight, skipRest, stepWeight, swapExercise, toggleSet, useStore, type FinishSummary
 } from '../../domain/store';
+import { sessionKcal } from '../../domain/body';
+import { fmtMD } from '../../domain/cheat';
 import type { ActiveExercise, Feedback, Unit } from '../../domain/types';
 import { IcCheck, IcChevL, IcChevR, IcClose, IcInfo, IcMore } from '../components/Icons';
 import { MuscleSticker } from '../components/MuscleSticker';
@@ -22,14 +24,14 @@ function useNow(ms = 250) {
   return n;
 }
 
-export function Workout({ onMinimize }: { onMinimize: () => void }) {
+export function Workout({ onMinimize, onDone }: { onMinimize: () => void; onDone: () => void }) {
   const a = useStore(s => s.active);
   const data = useStore(s => s);
   const now = useNow();
   const [dlg, setDlg] = useState<Dlg>(null);
 
   if (!a) {
-    if (dlg?.t === 'done') return <DoneScreen s={dlg.s} onClose={() => { setDlg(null); onMinimize(); }} />;
+    if (dlg?.t === 'done') return <DoneScreen s={dlg.s} onClose={() => { setDlg(null); onDone(); }} />;
     return null;
   }
   const ei = a.current;
@@ -79,7 +81,7 @@ export function Workout({ onMinimize }: { onMinimize: () => void }) {
         <div className="chips mt12">
           {weighted && <button className="chip" onClick={() => setDlg({ t: 'unit' })}>단위 {unitLabel(e.unit)} ▾</button>}
           {weighted && <button className="chip" onClick={() => setDlg({ t: 'step' })}>한 칸 {fmtW(e.step, e.unit)} ▾</button>}
-          {ex.kind !== 'cardio' && <button className="chip" onClick={() => setDlg({ t: 'rest' })}>휴식 {fmtClock(e.rest)} ▾</button>}
+          {ex.kind !== 'cardio' && <button className="chip" onClick={() => setDlg({ t: 'rest' })}>휴식 {fmtClock(e.rest)}{data.profile.restFixed > 0 && data.settings[e.exId]?.restManual !== true ? ' · 전체' : ''} ▾</button>}
         </div>
 
         {e.hint && <div className={'hint mt12' + (e.trend === 'DOWN' ? ' down' : '')}>{e.hint}</div>}
@@ -159,8 +161,8 @@ export function Workout({ onMinimize }: { onMinimize: () => void }) {
       {dlg?.t === 'r' && <NumPad title={`${ex.name} ${repU === '회' ? '횟수' : '시간'}`} unit={repU} initial={e.sets[dlg.si].reps} decimal={false}
         onClose={() => setDlg(null)} onDone={v => { setReps(ei, dlg.si, v); setDlg(null); }} />}
       {dlg?.t === 'unit' && <UnitSheet e={e} onPick={u => { changeUnit(ei, u); setDlg(null); }} onClose={() => setDlg(null)} />}
-      {dlg?.t === 'step' && <StepSheet e={e} onPick={v => { changeStep(ei, v); setDlg(null); }} onClose={() => setDlg(null)} />}
-      {dlg?.t === 'rest' && <RestSheet e={e} onPick={v => { changeRest(ei, v); setDlg(null); }} onClose={() => setDlg(null)} />}
+      {dlg?.t === 'step' && <StepSheet e={e} onPick={(v, b) => { changeStep(ei, v, b); setDlg(null); }} onClose={() => setDlg(null)} />}
+      {dlg?.t === 'rest' && <RestSheet e={e} fixed={data.profile.restFixed} onPick={(v, all) => { changeRest(ei, v, all); setDlg(null); }} onClose={() => setDlg(null)} />}
       {dlg?.t === 'guide' && <GuideSheet exId={e.exId} onClose={() => setDlg(null)} />}
       {dlg?.t === 'more' && (
         <Sheet onClose={() => setDlg(null)}>
@@ -237,31 +239,56 @@ function UnitSheet({ e, onPick, onClose }: { e: ActiveExercise; onPick: (u: Unit
   );
 }
 
-function StepSheet({ e, onPick, onClose }: { e: ActiveExercise; onPick: (v: number) => void; onClose: () => void }) {
-  const [pad, setPad] = useState(false);
-  const opts = e.unit === 'kg' ? [1, 1.25, 2, 2.5, 4.5, 5, 7, 10] : e.unit === 'lb' ? [2.5, 5, 7.5, 10, 12.5, 15, 20] : [0.5, 1];
-  if (pad) return <NumPad title="+/− 한 번에 바뀌는 무게" unit={unitLabel(e.unit)} initial={e.step} decimal onClose={onClose} onDone={v => v > 0 && onPick(v)} />;
+function StepSheet({ e, onPick, onClose }: { e: ActiveExercise; onPick: (v: number, base: number) => void; onClose: () => void }) {
+  const [pad, setPad] = useState<null | 'step' | 'a' | 'b'>(null);
+  const [ab, setAb] = useState<[number, number]>([0, 0]);
+  const opts = e.unit === 'kg' ? [1, 1.25, 2, 2.5, 4.5, 5, 7, 10] : e.unit === 'lb' ? [2.5, 5, 7.5, 10, 12.5, 15, 16.5, 20] : [0.5, 1];
+  const u = unitLabel(e.unit);
+  const step = ab[1] > ab[0] && ab[0] > 0 ? Math.round((ab[1] - ab[0]) * 1000) / 1000 : 0;
+  const base = step ? Math.round((ab[0] % step) * 1000) / 1000 : 0;
+  const preview = step ? [-1, 0, 1, 2, 3].map(k => snap(ab[0] + k * step, step, base)).filter(v => v > 0) : [];
+  const curBase = e.base ?? 0;
+  if (pad === 'step') return <NumPad title="+/− 한 번에 바뀌는 무게" unit={u} initial={e.step} decimal onClose={() => setPad(null)} onDone={v => v > 0 && onPick(v, 0)} />;
+  if (pad) return <NumPad title={pad === 'a' ? '기구에 적힌 숫자 하나' : '바로 다음 칸 숫자'} unit={u} initial={pad === 'a' ? ab[0] : ab[1]} decimal
+    onClose={() => setPad(null)} onDone={v => { setAb(pad === 'a' ? [v, ab[1]] : [ab[0], v]); setPad(null); }} />;
   return (
     <Sheet onClose={onClose}>
-      <div className="h2">+/− 한 번에 바뀌는 무게</div>
-      <div className="sub mt4">기구 무게판 한 장 간격에 맞추면 정확해요.</div>
-      <div className="chips mt18">
-        {opts.map(o => <button key={o} className={'chip' + (o === e.step ? ' on' : '')} style={{ height: 44, padding: '0 16px' }} onClick={() => onPick(o)}>{fmtW(o, e.unit)}</button>)}
-        <button className="chip" style={{ height: 44, padding: '0 16px' }} onClick={() => setPad(true)}>직접 입력</button>
+      <div className="h2">기구 무게 눈금</div>
+      <div className="sub mt4">무게판에 적힌 숫자 그대로 맞추면 앱이 그 숫자로만 올리고 내려요.</div>
+      <div className="card tight mt14" style={{ background: 'var(--s2)' }}>
+        <div style={{ fontWeight: 700 }}>기구 숫자로 맞추기 <span className="acc" style={{ fontSize: 12 }}>추천</span></div>
+        <div className="cap mt4">예: 49.5 · 66 · 82.5 처럼 적혀 있으면 연속된 두 숫자(49.5, 66)를 넣으세요</div>
+        <div className="row mt12">
+          <button className="field grow" onClick={() => setPad('a')}><span className="k">한 칸</span><span className="v num">{ab[0] || '-'}</span></button>
+          <button className="field grow" onClick={() => setPad('b')}><span className="k">다음 칸</span><span className="v num">{ab[1] || '-'}</span></button>
+        </div>
+        {step > 0 && <div className="hint mt12 num">… {preview.map(fmtNum).join(' · ')} … {u}<br />한 칸 = {fmtNum(step)}{u}</div>}
+        <button className="btn pri mt12" disabled={!step} style={{ opacity: step ? 1 : .4 }} onClick={() => onPick(step, base)}>이 눈금으로 맞추기</button>
+      </div>
+      <div className="cap mt18">또는 간격만 고르기 {curBase ? `(지금: ${fmtNum(curBase % e.step || e.step)}부터 ${fmtNum(e.step)}${u} 간격)` : ''}</div>
+      <div className="chips mt8">
+        {opts.map(o => <button key={o} className={'chip' + (o === e.step && !curBase ? ' on' : '')} style={{ height: 44, padding: '0 16px' }} onClick={() => onPick(o, 0)}>{fmtW(o, e.unit)}</button>)}
+        <button className="chip" style={{ height: 44, padding: '0 16px' }} onClick={() => setPad('step')}>직접 입력</button>
       </div>
     </Sheet>
   );
 }
 
-function RestSheet({ e, onPick, onClose }: { e: ActiveExercise; onPick: (v: number) => void; onClose: () => void }) {
-  const opts = [45, 60, 75, 90, 120, 150, 180, 240];
+function RestSheet({ e, fixed, onPick, onClose }: { e: ActiveExercise; fixed: number; onPick: (v: number, all: boolean) => void; onClose: () => void }) {
+  const [all, setAll] = useState(true);
+  const opts = [30, 45, 60, 75, 90, 120, 150, 180];
   return (
     <Sheet onClose={onClose}>
       <div className="h2">휴식 시간</div>
-      <div className="sub mt4">보통은 앱이 알아서 맞춰요 (실제로 쉰 시간을 학습). 여기서 고르면 이 기구는 고정돼요.</div>
-      <div className="chips mt18">
-        {opts.map(o => <button key={o} className={'chip' + (o === e.rest ? ' on' : '')} style={{ height: 44, padding: '0 16px' }} onClick={() => onPick(o)}>{fmtClock(o)}</button>)}
+      <div className="seg mt14">
+        <button className={all ? 'on' : ''} onClick={() => setAll(true)}>모든 운동 같게</button>
+        <button className={!all ? 'on' : ''} onClick={() => setAll(false)}>이 운동만</button>
       </div>
+      <div className="sub mt8">{all ? '오늘부터 모든 운동이 같은 휴식 시간이에요. 설정에서 다시 "운동별 자동"으로 돌릴 수 있어요.' : '이 기구만 따로 정해요. 나머지 운동은 그대로예요.'}</div>
+      <div className="chips mt14">
+        {opts.map(o => <button key={o} className={'chip' + (o === e.rest ? ' on' : '')} style={{ height: 44, padding: '0 16px' }} onClick={() => onPick(o, all)}>{fmtClock(o)}</button>)}
+      </div>
+      {fixed > 0 && <div className="cap mt12">지금 전체 고정: {fmtClock(fixed)}</div>}
     </Sheet>
   );
 }
@@ -292,23 +319,64 @@ function ExercisePicker({ title, first, category, onPick, onClose }: { title: st
 }
 
 function DoneScreen({ s, onClose }: { s: FinishSummary; onClose: () => void }) {
+  const weight = useStore(d => d.profile.weight);
+  const cheats = useStore(d => d.cheats);
+  const cheat = s.cheat ? cheats.find(c => c.id === s.cheat!.id) ?? s.cheat : undefined;
   const sec = (s.session.endedAt - s.session.startedAt) / 1000;
   const sets = s.session.exercises.reduce((a, e) => a + e.sets.filter(x => !x.warmup).length, 0);
   return (
-    <div className="wo" style={{ padding: 24, justifyContent: 'center' }}>
-      <div style={{ fontSize: 56, textAlign: 'center' }}>🎉</div>
+    <div className="wo" style={{ padding: 24, justifyContent: 'center', overflowY: 'auto' }}>
+      <div style={{ fontSize: 56, textAlign: 'center' }}>{cheat ? '🍗' : '🎉'}</div>
       <div className="h1" style={{ textAlign: 'center' }}>오늘 운동 끝!</div>
       <div className="row mt24">
         <div className="stat"><div className="v num">{fmtDur(sec)}</div><div className="k">운동 시간</div></div>
         <div className="stat"><div className="v num">{sets}세트</div><div className="k">본세트</div></div>
-        <div className="stat"><div className="v num">{Math.round(s.session.volumeKg).toLocaleString()}</div><div className="k">볼륨 kg</div></div>
+        <div className="stat"><div className="v num">{sessionKcal(s.session, weight)}</div><div className="k">kcal (대략)</div></div>
       </div>
+      {cheat && (
+        <div className="cheat mt18">
+          <div className="cap">출석 보상 · 치팅데이 당첨!</div>
+          <div className="h2 mt4">{fmtMD(cheat.date)} · {cheat.menu}</div>
+          <div className="cap mt4">{cheat.eventId ? '📅 캘린더에 넣어뒀어요' : '설정에서 캘린더를 고르면 자동으로 일정에 들어가요'}</div>
+          {!cheat.rerolled && <button className="btn sec sm mt12" onClick={() => rerollCheat(cheat.id)}>🎲 메뉴 다시 뽑기 (1번)</button>}
+        </div>
+      )}
       <div className="col mt18">
+        {!cheat && s.cheatLeft > 0 && <div className="g-tip">🍗 치팅데이까지 출석 {s.cheatLeft}번 남았어요</div>}
         {s.prs.length > 0 && <div className="hint">🏆 신기록: {s.prs.join(', ')}</div>}
         {s.ups.length > 0 && <div className="hint">🔺 다음엔 무게 UP: {s.ups.join(', ')}</div>}
         {s.learned.length > 0 && <div className="g-tip">⏱ 휴식 자동 조정: {s.learned.join(', ')}</div>}
       </div>
-      <button className="btn pri mt24" onClick={onClose}><span style={{ width: 20, display: 'flex' }}><IcClose /></span>닫기</button>
+      <button className="btn pri mt24" onClick={onClose}><span style={{ width: 20, display: 'flex' }}><IcClose /></span>오늘 요약 보기</button>
+    </div>
+  );
+}
+
+/** 홈으로 나가면 뜨는 작은 화면 (PIP) */
+export function PipView() {
+  const a = useStore(s => s.active);
+  const now = useNow(500);
+  if (!a) return <div className="pip"><div className="pip-t">운동 끝</div></div>;
+  const info = pipInfo(a);
+  const left = a.restEndAt ? Math.ceil((a.restEndAt - now) / 1000) : 0;
+  return (
+    <div className={'pip' + (left > 0 && left <= 5 ? ' urgent' : '')}>
+      {left > 0 ? (
+        <>
+          <div className="pip-k">휴식</div>
+          <div className="pip-big num">{fmtClock(left)}</div>
+          <div className="pip-bar"><i style={{ width: `${Math.max(0, Math.min(100, left / a.restTotal * 100))}%` }} /></div>
+          <div className="pip-k ellipsis">다음 {info.title}</div>
+          <div className="pip-line num">{info.line}</div>
+        </>
+      ) : (
+        <>
+          <div className="pip-k ellipsis">{info.set} · {fmtClock((now - a.startedAt) / 1000)}</div>
+          <div className="pip-t ellipsis">{info.title}</div>
+          <div className="pip-big num" style={{ fontSize: 26 }}>{info.line}</div>
+          <div className="pip-k">아래 ✓ 버튼으로 세트 완료</div>
+        </>
+      )}
     </div>
   );
 }

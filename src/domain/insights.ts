@@ -11,7 +11,7 @@ export interface Insight {
 
 const DAY = 86_400_000;
 const latest = (ms: Measure[], k: keyof Measure) => [...ms].reverse().find(m => m[k] !== undefined);
-export const MEASURE_NAMES: Record<string, string> = { waist: '허리', hip: '엉덩이', chest: '가슴', shoulder: '어깨', arm: '팔', thigh: '허벅지' };
+export const MEASURE_NAMES: Record<string, string> = { neck: '목', waist: '허리', hip: '엉덩이', chest: '가슴', shoulder: '어깨', arm: '팔', thigh: '허벅지' };
 
 /** 7일 이동 평균 체중 */
 export function weightTrend(d: AppData): { date: string; avg: number }[] {
@@ -65,7 +65,7 @@ export function insights(d: AppData, now = Date.now()): Insight[] {
   }
   // 측정 알림
   const lastM = ms[ms.length - 1];
-  if (!lastM) out.push({ id: 'measure-first', tone: 'info', title: '신체 치수를 한 번 재볼까요?', body: '줄자로 6군데만 재면 루틴 제안이 정확해져요. 2~4주에 한 번이면 충분해요.' });
+  if (!lastM) out.push({ id: 'measure-first', tone: 'info', title: '신체 치수를 한 번 재볼까요?', body: '줄자로 목·허리만 재도 체지방률이 나오고 루틴 제안이 정확해져요. 2~4주에 한 번이면 충분해요.' });
   else if (daysBetween(new Date(lastM.date).getTime(), now) >= 21) out.push({ id: 'measure-again', tone: 'info', title: '치수 잴 때가 됐어요', body: `마지막 측정 ${daysBetween(new Date(lastM.date).getTime(), now)}일 전 · 아침 공복에 같은 위치로 재세요.` });
   // 체중 정체 (감량 목표)
   const tr = weightTrend(d);

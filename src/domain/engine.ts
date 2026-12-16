@@ -15,6 +15,17 @@ export function convert(w: number, from: Unit, to: Unit): number | null {
   return to === 'kg' ? kg : kg * LB_PER_KG;
 }
 export const roundTo = (v: number, step: number) => (step > 0 ? Math.round(v / step) * step : v);
+/** 기구 눈금에 맞춤: base + k·step (예: 16.5lb 간격 → 49.5, 66, 82.5) */
+export function snap(v: number, step: number, base = 0): number {
+  if (step <= 0) return v;
+  const b = ((base % step) + step) % step;
+  return Math.round((Math.round((v - b) / step) * step + b) * 1000) / 1000;
+}
+/** 가장 가벼운 눈금 (0보다 큰) */
+export function minW(step: number, base = 0): number {
+  const b = step > 0 ? ((base % step) + step) % step : 0;
+  return b > 0.0001 ? b : step;
+}
 export const unitLabel = (u: Unit) => (u === 'stack' ? '칸' : u);
 export const fmtNum = (v: number) => (Math.abs(v - Math.round(v)) < 0.001 ? String(Math.round(v)) : String(Math.round(v * 100) / 100));
 export const fmtW = (w: number, u: Unit) => `${fmtNum(w)}${unitLabel(u)}`;
@@ -29,6 +40,11 @@ export function stepFor(ex: Exercise, d: AppData, u: Unit): number {
   const s = d.settings[ex.id];
   const same = (s?.unit ?? d.profile.defaultUnit) === u;
   return s?.step && same ? s.step : defaultStep(ex, u);
+}
+export function baseFor(ex: Exercise, d: AppData, u: Unit): number {
+  const s = d.settings[ex.id];
+  const same = (s?.unit ?? d.profile.defaultUnit) === u;
+  return s?.step && same ? (s.base ?? 0) : 0;
 }
 
 // ───────── 날짜 ─────────
@@ -82,8 +98,11 @@ function repRange(ex: Exercise, d: AppData): [number, number] {
 }
 
 export function restFor(ex: Exercise, d: AppData): number {
+  if (ex.kind === 'cardio') return 0;
   const s = d.settings[ex.id];
-  if (s?.rest) return s.rest;
+  if (s?.rest && s.restManual) return s.rest; // 이 운동만 따로 정한 값
+  if (d.profile.restFixed > 0) return d.profile.restFixed; // 전체 고정
+  if (s?.rest) return s.rest; // 자동 학습 값
   let r = ex.kind === 'compound' ? (ex.category === 'legs' ? 150 : 120) : ex.kind === 'isolation' ? 75 : ex.kind === 'core' ? 45 : 0;
   if (d.profile.goal === 'fatloss' && r) r = Math.max(45, r - 15);
   if (d.profile.goal === 'strength' && ex.kind === 'compound') r += 30;
@@ -108,6 +127,8 @@ export function makeActive(ex: Exercise, d: AppData, opts: { minutes: number; de
   const [repMin, repMax] = repRange(ex, d);
   const unit: Unit = isWeighted(ex) ? unitFor(ex, d) : 'kg';
   const step = isWeighted(ex) ? stepFor(ex, d, unit) : 0;
+  const base = isWeighted(ex) ? baseFor(ex, d, unit) : 0;
+  const lo = minW(step, base);
   const pr: Progress | undefined = d.progress[ex.id];
   let target = 0, targetReps = repMin, trend: Trend = '', hint = '';
   const focusBonus = isFocused(ex, d) ? 1 : 0;
@@ -121,8 +142,8 @@ export function makeActive(ex: Exercise, d: AppData, opts: { minutes: number; de
     if (pr?.nextReps) { targetReps = Math.min(repMax, Math.max(repMin, pr.nextReps)); trend = pr.trend; }
     hint = trend === 'UP_REPS' ? `지난번 성공 → 오늘 ${targetReps}${ex.timeUnit === 'sec' ? '초' : '회'}` : '적힌 횟수/시간대로';
   } else if (pr && pr.nextWeight > 0 && convert(pr.nextWeight, pr.unit, unit) !== null) {
-    const nw = pr.unit === unit ? pr.nextWeight : Math.max(step, roundTo(convert(pr.nextWeight, pr.unit, unit)!, step));
-    target = opts.deload ? Math.max(step, roundTo(nw * 0.8, step)) : nw;
+    const nw = Math.max(lo, snap(pr.unit === unit ? pr.nextWeight : convert(pr.nextWeight, pr.unit, unit)!, step, base));
+    target = opts.deload ? Math.max(lo, snap(nw * 0.8, step, base)) : nw;
     targetReps = opts.deload ? repMin : Math.min(repMax, Math.max(repMin, pr.nextReps));
     trend = opts.deload ? 'DOWN' : pr.trend;
     const w = fmtW(target, unit);
@@ -136,15 +157,15 @@ export function makeActive(ex: Exercise, d: AppData, opts: { minutes: number; de
     hint = '칸(핀) 번호는 기구마다 달라요. 첫 세트에서 맞춰주세요';
   } else {
     const kg = startWeightKg(ex, d) * (opts.deload ? 0.8 : 1);
-    target = Math.max(step, roundTo(unit === 'lb' ? kg * LB_PER_KG : kg, step));
+    target = Math.max(lo, snap(unit === 'lb' ? kg * LB_PER_KG : kg, step, base));
     hint = '첫 기록용 추천 무게 · 10회가 너무 쉽거나 힘들면 바로 바꾸세요';
   }
 
   const work: SetLog[] = Array.from({ length: sets }, () => ({ weight: target, reps: targetReps, done: false }));
   const warm: SetLog[] = opts.warmup && target > 0
-    ? [{ weight: Math.max(unit === 'stack' ? 1 : step, roundTo(target * 0.5, step)), reps: 10, done: false, warmup: true }] : [];
+    ? [{ weight: Math.max(unit === 'stack' ? 1 : lo, snap(target * 0.5, step, base)), reps: 10, done: false, warmup: true }] : [];
   return {
-    exId: ex.id, unit, step, target, targetReps, repMin, repMax, rest: restFor(ex, d), hint, trend,
+    exId: ex.id, unit, step, base, target, targetReps, repMin, repMax, rest: restFor(ex, d), hint, trend,
     sets: [...warm, ...work], swappedFrom: opts.swappedFrom
   };
 }
@@ -221,19 +242,20 @@ export function nextProgress(a: ActiveExercise, prev: Progress | undefined, now:
   const all = work.length >= planned;
   const weighted = isWeighted(ex);
   const step = a.step || 1;
+  const lo = minW(step, a.base ?? 0);
   const topW = weighted ? Math.max(...work.map(s => s.weight)) : 0;
   const minReps = Math.min(...(weighted ? work.filter(s => s.weight === topW) : work).map(s => s.reps));
   let nextW = topW, nextR = a.repMin, trend: Trend = 'HOLD', fails = 0;
   if (a.feedback === 'pain' || a.feedback === 'heavy') {
-    nextW = weighted ? Math.max(step, topW - step) : 0;
+    nextW = weighted ? Math.max(lo, topW - step) : 0;
     nextR = a.feedback === 'pain' ? a.repMin : Math.min(a.repMax, Math.max(a.repMin, minReps));
     trend = 'DOWN';
   } else if (minReps < a.repMin) {
     fails = (prev?.fails ?? 0) + 1;
-    if (fails >= 2 && weighted) { nextW = Math.max(step, topW - step); trend = 'DOWN'; fails = 0; }
+    if (fails >= 2 && weighted) { nextW = Math.max(lo, topW - step); trend = 'DOWN'; fails = 0; }
     nextR = a.repMin;
   } else if (all && minReps >= a.repMax && weighted) {
-    nextW = topW + step; nextR = a.repMin; trend = 'UP_WEIGHT';
+    nextW = snap(topW + step, step, a.base ?? 0); nextR = a.repMin; trend = 'UP_WEIGHT';
   } else if (all) {
     nextR = Math.min(a.repMax, minReps + 1); trend = nextR > minReps ? 'UP_REPS' : 'HOLD';
   } else {
