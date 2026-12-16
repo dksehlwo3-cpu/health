@@ -15,6 +15,8 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
             android:exported="true">
 
             <intent-filter>
@@ -53,4 +55,18 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 휴식 알람 이중 안전장치 (개인용 타이머 앱) -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 치팅데이를 폰 캘린더(삼성 캘린더 등)에 추가 -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
+    <queries>
+        <!-- 음성(TTS) 엔진 찾기 (Android 11+) -->
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <!-- 앱 안 브라우저(유튜브 자세 영상) -->
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
+    </queries>
 </manifest>

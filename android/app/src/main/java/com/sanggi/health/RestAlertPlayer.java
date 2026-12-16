@@ -15,23 +15,29 @@ import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * 휴식 종료 알림음.
- * '내비게이션 안내' 오디오로 재생 → 블루투스/유선 이어폰으로 나오고, 유튜브·음악은 잠깐 작아졌다 돌아옴.
+ * 휴식 종료 알림음 + 음성.
+ * route "media": 내비게이션 안내 오디오 → 이어폰으로 나오고 유튜브·음악은 잠깐 작아졌다 돌아옴 (미디어 음량)
+ * route "alarm": 알람 오디오 → 알람 음량으로, 이어폰과 스피커 모두 (가장 확실)
  */
 public class RestAlertPlayer {
+    public static class Opt {
+        public String mode = "voice", route = "media", voice = "";
+        public float volume = 0.9f, rate = 0.85f, pitch = 1.05f;
+    }
+
     private final Context ctx;
     private final AudioManager am;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextToSpeech tts;
     private boolean ttsReady = false;
+    private final List<Runnable> onReady = new ArrayList<>();
     private AudioFocusRequest focus;
-    private final AudioAttributes attrs = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build();
 
     public RestAlertPlayer(Context context) {
         ctx = context.getApplicationContext();
@@ -39,9 +45,10 @@ public class RestAlertPlayer {
         tts = new TextToSpeech(ctx, status -> {
             if (status == TextToSpeech.SUCCESS && tts != null) {
                 tts.setLanguage(Locale.KOREAN);
-                tts.setAudioAttributes(attrs);
                 ttsReady = true;
             }
+            for (Runnable r : onReady) handler.post(r);
+            onReady.clear();
         });
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) { }
@@ -50,9 +57,39 @@ public class RestAlertPlayer {
         });
     }
 
-    private void requestFocus() {
+    /** TTS 엔진 준비 후 실행 (준비 실패해도 실행) */
+    public void whenReady(Runnable r) {
+        if (ttsReady || tts == null) handler.post(r); else onReady.add(r);
+    }
+
+    static AudioAttributes attrs(String route) {
+        boolean alarm = "alarm".equals(route);
+        return new AudioAttributes.Builder()
+                .setUsage(alarm ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+    }
+
+    /** 한국어 목소리 목록 */
+    public List<Voice> koreanVoices() {
+        List<Voice> out = new ArrayList<>();
+        if (!ttsReady || tts == null) return out;
+        try {
+            for (Voice v : tts.getVoices()) {
+                Locale l = v.getLocale();
+                if (l != null && "ko".equals(l.getLanguage())) out.add(v);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    public String engine() {
+        try { return tts != null ? tts.getDefaultEngine() : ""; } catch (Exception e) { return ""; }
+    }
+
+    private void requestFocus(AudioAttributes a) {
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(attrs).setOnAudioFocusChangeListener(f -> { }).build();
+                .setAudioAttributes(a).setOnAudioFocusChangeListener(f -> { }).build();
         try { am.requestAudioFocus(focus); } catch (Exception ignored) { }
     }
 
@@ -61,22 +98,30 @@ public class RestAlertPlayer {
         focus = null;
     }
 
-    public void tick(float volume) {
-        playTones(new double[][]{{660, 90, 0}}, volume);
+    public void tick(Opt o) {
+        playTones(new double[][]{{660, 90, 0}}, o.volume * 0.7f, attrs(o.route));
     }
 
-    /** mode: voice | sound | vibrate */
-    public void playFinish(String mode, float volume, String speech) {
+    public void playFinish(Opt o, String speech) {
         vibrate();
-        if ("vibrate".equals(mode)) return;
-        requestFocus();
+        if ("vibrate".equals(o.mode)) return;
+        AudioAttributes a = attrs(o.route);
+        requestFocus(a);
         double[][] tones = {{880, 160, 90}, {880, 160, 90}, {1320, 380, 0}};
         long toneMs = 0;
         for (double[] t : tones) toneMs += (long) (t[1] + t[2]);
-        playTones(tones, volume);
-        if ("voice".equals(mode) && ttsReady) {
-            final float v = Math.max(0.1f, Math.min(1f, volume));
+        playTones(tones, o.volume, a);
+        if ("voice".equals(o.mode) && ttsReady && tts != null) {
+            final float v = Math.max(0.1f, Math.min(1f, o.volume));
             handler.postDelayed(() -> {
+                try {
+                    tts.setAudioAttributes(a);
+                    tts.setSpeechRate(Math.max(0.5f, Math.min(1.5f, o.rate)));
+                    tts.setPitch(Math.max(0.7f, Math.min(1.5f, o.pitch)));
+                    if (o.voice != null && !o.voice.isEmpty()) {
+                        for (Voice vc : tts.getVoices()) if (o.voice.equals(vc.getName())) { tts.setVoice(vc); break; }
+                    }
+                } catch (Exception ignored) { }
                 Bundle p = new Bundle();
                 p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, v);
                 int r = tts.speak(speech, TextToSpeech.QUEUE_FLUSH, p, "rest_done");
@@ -87,7 +132,7 @@ public class RestAlertPlayer {
         }
     }
 
-    private void playTones(double[][] tones, float volume) {
+    private void playTones(double[][] tones, float volume, AudioAttributes a) {
         final int rate = 44100;
         int total = 0;
         for (double[] t : tones) total += (int) ((t[1] + t[2]) * rate / 1000);
@@ -106,7 +151,7 @@ public class RestAlertPlayer {
         }
         try {
             final AudioTrack track = new AudioTrack.Builder()
-                    .setAudioAttributes(attrs)
+                    .setAudioAttributes(a)
                     .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                     .setTransferMode(AudioTrack.MODE_STATIC)
