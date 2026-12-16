@@ -1,8 +1,8 @@
-name: Build Sanggi S Health APK
+name: Build APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [main, master]
   workflow_dispatch:
 
 jobs:
@@ -10,17 +10,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
       - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-      - name: Build Debug APK
-        run: gradle assembleDebug
-      - name: Upload APK artifact
+          distribution: temurin
+          java-version: 17
+
+      - name: Install
+        run: npm ci
+
+      - name: Logic tests
+        run: npm test
+
+      - name: Build web
+        run: npm run build
+
+      - name: Sync Android
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: sanggi-s-health-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: sanggi-health-apk
+          path: android/app/build/outputs/apk/release/*.apk
