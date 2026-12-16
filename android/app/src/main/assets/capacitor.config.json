@@ -1,0 +1,13 @@
+{
+	"appId": "com.sanggi.health",
+	"appName": "상기s 헬스",
+	"webDir": "dist",
+	"android": {
+		"backgroundColor": "#0d0f12"
+	},
+	"plugins": {
+		"LocalNotifications": {
+			"iconColor": "#D4FF3A"
+		}
+	}
+}
